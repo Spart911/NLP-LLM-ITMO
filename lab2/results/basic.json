@@ -1,0 +1,387 @@
+{
+  "mode": "basic",
+  "records": [
+    {
+      "answer": "По умолчанию команда CREATE INDEX в PostgreSQL создает B-tree индексы, так как этот тип подходит для большинства типичных ситуаций.",
+      "source_ids": [
+        "index-types-s001"
+      ],
+      "sources": [
+        {
+          "id": "index-types-s001",
+          "title": "11.2. Index Types",
+          "path": "indexes/index-types.md",
+          "start_line": 6,
+          "end_line": 14,
+          "url": "https://www.postgresql.org/docs/17/indexes-types.html"
+        }
+      ],
+      "status": "answered",
+      "validation": "ok",
+      "llm_called": true,
+      "context_ids": [
+        "index-types-s001",
+        "introduction-s002"
+      ],
+      "question": "Какой тип индекса PostgreSQL создает по умолчанию?",
+      "retrieved_ids": [
+        "index-types-s001",
+        "introduction-s002",
+        "multicolumn-indexes-s001",
+        "unique-indexes-s001"
+      ],
+      "elapsed_seconds": 2.57,
+      "mode": "basic",
+      "id": "q01",
+      "type": "direct",
+      "verdict": "full"
+    },
+    {
+      "answer": "В предоставленных фрагментах нет информации о том, какая статистика показывает, сколько раз индекс использовался при сканировании.",
+      "source_ids": [],
+      "sources": [],
+      "status": "insufficient_context",
+      "validation": "ok",
+      "llm_called": true,
+      "context_ids": [
+        "index-only-scans-s001",
+        "using-explain-s005"
+      ],
+      "question": "Какая статистика показывает, сколько раз индекс использовался при сканировании?",
+      "retrieved_ids": [
+        "index-only-scans-s001",
+        "combining-indexes-s001",
+        "using-explain-s005",
+        "using-explain-s021"
+      ],
+      "elapsed_seconds": 1.559,
+      "mode": "basic",
+      "id": "q02",
+      "type": "direct",
+      "verdict": "incomplete"
+    },
+    {
+      "answer": "В предоставленных фрагментах нет прямого сравнения EXPLAIN и EXPLAIN ANALYZE. Указано, что EXPLAIN показывает план запроса, который создаёт планировщик, включая оценки затрат (cost estimates) для узлов плана. Для EXPLAIN ANALYZE упомянуто, что он не отправляет данные клиенту, но может измерять время выполнения (Execution time) и время сериализации (при опции SERIALIZE). Однако ключевое отличие — фактическое выполнение запроса и сбор реальных статистических данных — в этих фрагментах не описано.",
+      "source_ids": [
+        "using-explain-s001",
+        "using-explain-s002",
+        "using-explain-s025"
+      ],
+      "sources": [
+        {
+          "id": "using-explain-s001",
+          "title": "14.1. Using `EXPLAIN`",
+          "path": "query-plans/using-explain.md",
+          "start_line": 6,
+          "end_line": 14,
+          "url": "https://www.postgresql.org/docs/17/using-explain.html"
+        },
+        {
+          "id": "using-explain-s002",
+          "title": "14.1.1. `EXPLAIN` Basics",
+          "path": "query-plans/using-explain.md",
+          "start_line": 15,
+          "end_line": 26,
+          "url": "https://www.postgresql.org/docs/17/using-explain.html#USING-EXPLAIN"
+        },
+        {
+          "id": "using-explain-s025",
+          "title": "14.1.2. `EXPLAIN ANALYZE`",
+          "path": "query-plans/using-explain.md",
+          "start_line": 524,
+          "end_line": 526,
+          "url": "https://www.postgresql.org/docs/17/using-explain.html#USING-EXPLAIN-ANALYZE"
+        }
+      ],
+      "status": "partial",
+      "validation": "ok",
+      "llm_called": true,
+      "context_ids": [
+        "using-explain-s001",
+        "using-explain-s025",
+        "using-explain-s002"
+      ],
+      "question": "Чем EXPLAIN ANALYZE отличается от EXPLAIN без ANALYZE?",
+      "retrieved_ids": [
+        "using-explain-s001",
+        "using-explain-s025",
+        "using-explain-s002",
+        "using-explain-s026"
+      ],
+      "elapsed_seconds": 1.647,
+      "mode": "basic",
+      "id": "q03",
+      "type": "direct",
+      "verdict": "partial"
+    },
+    {
+      "answer": "Движок может вернуть результат прямо из индекса (используя index-only scan) и избежать обращения к строкам таблицы, если выполнены следующие условия: 1) запрос ссылается только на те столбцы, которые хранятся в индексе; 2) бит в карте видимости (visibility map) для соответствующей страницы кучи установлен, что подтверждает, что строка видна для текущего снимка MVCC. Если бит в карте видимости не установлен, необходимо обратиться к записи в куче для проверки видимости, и преимущество перед стандартным индексным сканированием теряется.",
+      "source_ids": [
+        "index-only-scans-s002"
+      ],
+      "sources": [
+        {
+          "id": "index-only-scans-s002",
+          "title": "11.9. Index-Only Scans and Covering Indexes",
+          "path": "indexes/index-only-scans.md",
+          "start_line": 14,
+          "end_line": 16,
+          "url": "https://www.postgresql.org/docs/17/indexes-index-only-scans.html#INDEXES-INDEX-ONLY-SCANS"
+        }
+      ],
+      "status": "answered",
+      "validation": "ok",
+      "llm_called": true,
+      "context_ids": [
+        "index-only-scans-s002",
+        "using-explain-s016"
+      ],
+      "question": "Когда движок может вернуть результат прямо из индекса и избежать обращения к строкам таблицы?",
+      "retrieved_ids": [
+        "index-only-scans-s002",
+        "using-explain-s016",
+        "partial-indexes-s006",
+        "introduction-s003"
+      ],
+      "elapsed_seconds": 1.503,
+      "mode": "basic",
+      "id": "q04",
+      "type": "paraphrase",
+      "verdict": "full"
+    },
+    {
+      "answer": "В предоставленных фрагментах нет прямого объяснения, зачем создавать индекс по вычислению от столбца, если в условии запроса стоит функция. Упоминается лишь, что планировщик не всегда сопоставляет использование функции f(x) с колонкой индекса, если f(x) не находится в индексированном условии WHERE, особенно в запросах с соединениями.",
+      "source_ids": [
+        "index-only-scans-s006"
+      ],
+      "sources": [
+        {
+          "id": "index-only-scans-s006",
+          "title": "11.9. Index-Only Scans and Covering Indexes",
+          "path": "indexes/index-only-scans.md",
+          "start_line": 64,
+          "end_line": 81,
+          "url": "https://www.postgresql.org/docs/17/indexes-index-only-scans.html#INDEXES-INDEX-ONLY-SCANS"
+        }
+      ],
+      "status": "partial",
+      "validation": "ok",
+      "llm_called": true,
+      "context_ids": [
+        "index-only-scans-s006",
+        "combining-indexes-s002"
+      ],
+      "question": "Зачем заводить индекс по вычислению от столбца, если в условии запроса стоит функция, а не сам столбец?",
+      "retrieved_ids": [
+        "index-only-scans-s006",
+        "combining-indexes-s002",
+        "using-explain-s016",
+        "examining-index-usage-s002"
+      ],
+      "elapsed_seconds": 1.434,
+      "mode": "basic",
+      "id": "q05",
+      "type": "paraphrase",
+      "verdict": "wrong"
+    },
+    {
+      "answer": "В предоставленных фрагментах нет информации о том, как сделать индекс меньше, если искать нужно только строки, которые удовлетворяют постоянному условию. Фрагменты обсуждают index-only scans, partial indexes и EXPLAIN, но не содержат сведений о уменьшении размера индекса.",
+      "source_ids": [],
+      "sources": [],
+      "status": "insufficient_context",
+      "validation": "ok",
+      "llm_called": true,
+      "context_ids": [
+        "index-only-scans-s006",
+        "using-explain-s006"
+      ],
+      "question": "Как сделать индекс меньше, если искать нужно только строки, которые удовлетворяют постоянному условию?",
+      "retrieved_ids": [
+        "index-only-scans-s006",
+        "using-explain-s006",
+        "using-explain-s016",
+        "using-explain-s008"
+      ],
+      "elapsed_seconds": 1.236,
+      "mode": "basic",
+      "id": "q06",
+      "type": "paraphrase",
+      "verdict": "incomplete"
+    },
+    {
+      "answer": "B-tree может ускорить ORDER BY … LIMIT, потому что, в отличие от явной сортировки, которая должна обработать все данные, чтобы найти первые n строк, B-tree позволяет получить эти n строк напрямую, не сканируя остальную часть данных. В плане выполнения запроса отсутствие отдельной сортировки можно проверить, убедившись, что в плане нет узла Sort, а вместо него используется сканирование индекса (Index Scan), которое уже предоставляет данные в нужном порядке.",
+      "source_ids": [
+        "indexes-and-order-by-s001",
+        "index-types-s002"
+      ],
+      "sources": [
+        {
+          "id": "indexes-and-order-by-s001",
+          "title": "11.4. Indexes and `ORDER BY`",
+          "path": "indexes/indexes-and-order-by.md",
+          "start_line": 6,
+          "end_line": 13,
+          "url": "https://www.postgresql.org/docs/17/indexes-ordering.html"
+        },
+        {
+          "id": "index-types-s002",
+          "title": "11.2.1. B-Tree",
+          "path": "indexes/index-types.md",
+          "start_line": 15,
+          "end_line": 29,
+          "url": "https://www.postgresql.org/docs/17/indexes-types.html#INDEXES-TYPES"
+        }
+      ],
+      "status": "answered",
+      "validation": "ok",
+      "llm_called": true,
+      "context_ids": [
+        "indexes-and-order-by-s001",
+        "index-types-s002"
+      ],
+      "question": "Почему B-tree может ускорить ORDER BY … LIMIT и как проверить по плану, что отдельной сортировки нет?",
+      "retrieved_ids": [
+        "indexes-and-order-by-s001",
+        "index-types-s002",
+        "using-explain-s007",
+        "indexes-and-order-by-s002"
+      ],
+      "elapsed_seconds": 1.107,
+      "mode": "basic",
+      "id": "q07",
+      "type": "multi",
+      "verdict": "partial"
+    },
+    {
+      "answer": "PostgreSQL может объединять несколько индексов для выполнения запросов, которые нельзя обработать одним индексным сканированием. Для этого система сканирует каждый необходимый индекс и формирует в памяти битовые карты (bitmap), указывающие на позиции строк в таблице, соответствующие условиям этого индекса. Затем эти битовые карты объединяются с помощью логических операций AND или OR в зависимости от условий запроса. В конце концов, фактические строки таблицы посещаются и возвращаются. В плане выполнения это выглядит как использование нескольких индексных сканирований, результаты которых комбинируются через битовые карты. Обратите внимание, что строки посещаются в физическом порядке, поэтому порядок, заданный индексами, теряется, и при наличии ORDER BY потребуется отдельная сортировка.",
+      "source_ids": [
+        "combining-indexes-s001"
+      ],
+      "sources": [
+        {
+          "id": "combining-indexes-s001",
+          "title": "11.5. Combining Multiple Indexes",
+          "path": "indexes/combining-indexes.md",
+          "start_line": 6,
+          "end_line": 13,
+          "url": "https://www.postgresql.org/docs/17/indexes-bitmap-scans.html"
+        }
+      ],
+      "status": "answered",
+      "validation": "ok",
+      "llm_called": true,
+      "context_ids": [
+        "combining-indexes-s001",
+        "partial-indexes-s006"
+      ],
+      "question": "Как несколько индексов по разным столбцам могут совместно отфильтровать строки и как это выглядит в плане?",
+      "retrieved_ids": [
+        "combining-indexes-s001",
+        "partial-indexes-s006",
+        "multicolumn-indexes-s001",
+        "using-explain-s008"
+      ],
+      "elapsed_seconds": 1.456,
+      "mode": "basic",
+      "id": "q08",
+      "type": "multi",
+      "verdict": "partial"
+    },
+    {
+      "answer": "В предоставленных фрагментах нет информации о том, почему индекс может не подойти для сравнения строк в нестандартном порядке символов, а также о том, как по плану EXPLAIN понять, что выбран просмотр индекса.",
+      "source_ids": [],
+      "sources": [],
+      "status": "insufficient_context",
+      "validation": "ok",
+      "llm_called": true,
+      "context_ids": [
+        "index-only-scans-s006",
+        "using-explain-s016"
+      ],
+      "question": "Почему индекс может не подойти для сравнения строк в нестандартном порядке символов и как по плану понять, что просмотр индекса все же выбран?",
+      "retrieved_ids": [
+        "index-only-scans-s006",
+        "using-explain-s016",
+        "using-explain-s006",
+        "using-explain-s005"
+      ],
+      "elapsed_seconds": 1.132,
+      "mode": "basic",
+      "id": "q09",
+      "type": "multi",
+      "verdict": "incomplete"
+    },
+    {
+      "answer": "В предоставленных фрагментах документации PostgreSQL 17 отсутствует информация о том, сколько миллисекунд займет запрос на вашем сервере при 100 параллельных пользователях. Фрагменты описывают только принципы работы EXPLAIN и интерпретацию планов выполнения (стоимости, количество строк, ширина строк), но не содержат данных о реальной производительности, задержках или нагрузке на конкретном сервере.",
+      "source_ids": [],
+      "sources": [],
+      "status": "insufficient_context",
+      "validation": "ok",
+      "llm_called": true,
+      "context_ids": [
+        "using-explain-s003",
+        "using-explain-s009"
+      ],
+      "question": "Сколько миллисекунд займет запрос на моем сервере при 100 параллельных пользователях?",
+      "retrieved_ids": [
+        "using-explain-s003",
+        "partial-indexes-s002",
+        "using-explain-s009",
+        "using-explain-s005"
+      ],
+      "elapsed_seconds": 1.4,
+      "mode": "basic",
+      "id": "q10",
+      "type": "unanswerable",
+      "verdict": "abstain"
+    },
+    {
+      "answer": "В предоставленных фрагментах нет информации о том, сколько места на диске займет таблица заказов после загрузки данных. Фрагменты описывают работу индексов с ORDER BY и использование EXPLAIN ANALYZE для анализа планов запросов, но не содержат данных о размере таблиц или оценке дискового пространства.",
+      "source_ids": [],
+      "sources": [],
+      "status": "insufficient_context",
+      "validation": "ok",
+      "llm_called": true,
+      "context_ids": [
+        "indexes-and-order-by-s001",
+        "using-explain-s022"
+      ],
+      "question": "Сколько места на диске займет моя таблица заказов после загрузки данных?",
+      "retrieved_ids": [
+        "indexes-and-order-by-s001",
+        "using-explain-s005",
+        "using-explain-s022",
+        "index-only-scans-s002"
+      ],
+      "elapsed_seconds": 1.015,
+      "mode": "basic",
+      "id": "q11",
+      "type": "unanswerable",
+      "verdict": "abstain"
+    },
+    {
+      "answer": "В предоставленных фрагментах документации PostgreSQL 17 отсутствует информация о рекомендуемом значении параметра shared_buffers для сервера с 64 ГБ оперативной памяти. Фрагменты содержат только примеры вывода EXPLAIN ANALYZE и описание узлов плана выполнения запроса.",
+      "source_ids": [],
+      "sources": [],
+      "status": "insufficient_context",
+      "validation": "ok",
+      "llm_called": true,
+      "context_ids": [
+        "using-explain-s022",
+        "using-explain-s019"
+      ],
+      "question": "Какой объем shared_buffers стоит выставить на сервере с 64 ГБ памяти?",
+      "retrieved_ids": [
+        "using-explain-s022",
+        "using-explain-s019",
+        "using-explain-s014",
+        "index-only-scans-s004"
+      ],
+      "elapsed_seconds": 1.881,
+      "mode": "basic",
+      "id": "q12",
+      "type": "unanswerable",
+      "verdict": "abstain"
+    }
+  ]
+}
