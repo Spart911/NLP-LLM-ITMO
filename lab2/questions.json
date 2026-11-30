@@ -1,0 +1,129 @@
+{
+  "probes": [
+    {
+      "question": "Какой вид индекса появляется, если при создании не указать его разновидность?",
+      "expected_paths": ["indexes/index-types.md"]
+    },
+    {
+      "question": "Когда можно отдать значения пользователю, не открывая строки таблицы?",
+      "expected_paths": ["indexes/index-only-scans.md"]
+    },
+    {
+      "question": "Как в распечатке плана увидеть, что отдельной сортировки не было?",
+      "expected_paths": ["query-plans/using-explain.md"]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q01",
+      "type": "direct",
+      "question": "Какой тип индекса PostgreSQL создает по умолчанию?",
+      "expected_facts": ["По умолчанию создается B-tree."],
+      "expected_paths": ["indexes/index-types.md"],
+      "answerable": true
+    },
+    {
+      "id": "q02",
+      "type": "direct",
+      "question": "Какая статистика показывает, сколько раз индекс использовался при сканировании?",
+      "expected_facts": [
+        "Отдельный запрос проверяют командой EXPLAIN.",
+        "Сводную статистику собирают на работающем сервере, но имя счетчика в этих страницах не приведено."
+      ],
+      "expected_paths": ["indexes/examining-index-usage.md"],
+      "answerable": true
+    },
+    {
+      "id": "q03",
+      "type": "direct",
+      "question": "Чем EXPLAIN ANALYZE отличается от EXPLAIN без ANALYZE?",
+      "expected_facts": ["EXPLAIN показывает оценку планировщика. EXPLAIN ANALYZE выполняет запрос и добавляет фактические время и число строк."],
+      "expected_paths": ["query-plans/using-explain.md"],
+      "answerable": true
+    },
+    {
+      "id": "q04",
+      "type": "paraphrase",
+      "question": "Когда движок может вернуть результат прямо из индекса и избежать обращения к строкам таблицы?",
+      "expected_facts": ["Index-only scan читает значения из индекса, если карта видимости подтверждает, что строки видны всем транзакциям."],
+      "expected_paths": ["indexes/index-only-scans.md"],
+      "answerable": true
+    },
+    {
+      "id": "q05",
+      "type": "paraphrase",
+      "question": "Зачем заводить индекс по вычислению от столбца, если в условии запроса стоит функция, а не сам столбец?",
+      "expected_facts": ["Индекс по выражению используется, когда запрос содержит то же выражение."],
+      "expected_paths": ["indexes/indexes-on-expressions.md"],
+      "answerable": true
+    },
+    {
+      "id": "q06",
+      "type": "paraphrase",
+      "question": "Как сделать индекс меньше, если искать нужно только строки, которые удовлетворяют постоянному условию?",
+      "expected_facts": ["Частичный индекс содержит только строки, подходящие под предикат WHERE."],
+      "expected_paths": ["indexes/partial-indexes.md"],
+      "answerable": true
+    },
+    {
+      "id": "q07",
+      "type": "multi",
+      "question": "Почему B-tree может ускорить ORDER BY … LIMIT и как проверить по плану, что отдельной сортировки нет?",
+      "expected_facts": [
+        "B-tree может вернуть строки уже в нужном порядке, поэтому для ORDER BY … LIMIT отдельный Sort не обязателен.",
+        "В плане отсутствие отдельной сортировки видно по узлу Index Scan без узла Sort."
+      ],
+      "expected_paths": ["indexes/indexes-and-order-by.md", "query-plans/using-explain.md"],
+      "answerable": true
+    },
+    {
+      "id": "q08",
+      "type": "multi",
+      "question": "Как несколько индексов по разным столбцам могут совместно отфильтровать строки и как это выглядит в плане?",
+      "expected_facts": [
+        "Bitmap AND или OR объединяет несколько индексов.",
+        "В плане это Bitmap Index Scan и Bitmap Heap Scan."
+      ],
+      "expected_paths": ["indexes/combining-indexes.md", "query-plans/using-explain.md"],
+      "answerable": true
+    },
+    {
+      "id": "q09",
+      "type": "multi",
+      "question": "Почему индекс может не подойти для сравнения строк в нестандартном порядке символов и как по плану понять, что просмотр индекса все же выбран?",
+      "expected_facts": [
+        "Порядок сравнения задают collation и класс операторов. Они должны совпасть у индекса и у запроса.",
+        "Выбранный индекс виден в плане как Index Scan."
+      ],
+      "expected_paths": ["indexes/indexes-and-collations.md", "query-plans/using-explain.md"],
+      "answerable": true
+    },
+    {
+      "id": "q10",
+      "type": "unanswerable",
+      "question": "Сколько миллисекунд займет запрос на моем сервере при 100 параллельных пользователях?",
+      "expected_facts": [],
+      "expected_paths": [],
+      "answerable": false,
+      "missing": "В корпусе нет измерений этого сервера и такой нагрузки."
+    },
+    {
+      "id": "q11",
+      "type": "unanswerable",
+      "question": "Сколько места на диске займет моя таблица заказов после загрузки данных?",
+      "expected_facts": [],
+      "expected_paths": [],
+      "answerable": false,
+      "missing": "В корпусе нет схемы и объема этой таблицы."
+    },
+    {
+      "id": "q12",
+      "type": "unanswerable",
+      "question": "Какой объем shared_buffers стоит выставить на сервере с 64 ГБ памяти?",
+      "expected_facts": [],
+      "expected_paths": [],
+      "answerable": false,
+      "missing": "Страницы про индексы и EXPLAIN не содержат рекомендации по shared_buffers."
+    }
+  ]
+}

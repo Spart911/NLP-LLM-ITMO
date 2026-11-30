@@ -1,0 +1,83 @@
+{
+  "fetched": "2026-11-30",
+  "pages": [
+    {
+      "url": "https://www.postgresql.org/docs/17/indexes-intro.html",
+      "html": "sources/html/indexes-intro.html",
+      "markdown": "indexes/introduction.md",
+      "bytes": 18569
+    },
+    {
+      "url": "https://www.postgresql.org/docs/17/indexes-types.html",
+      "html": "sources/html/indexes-types.html",
+      "markdown": "indexes/index-types.md",
+      "bytes": 26164
+    },
+    {
+      "url": "https://www.postgresql.org/docs/17/indexes-multicolumn.html",
+      "html": "sources/html/indexes-multicolumn.html",
+      "markdown": "indexes/multicolumn-indexes.md",
+      "bytes": 18968
+    },
+    {
+      "url": "https://www.postgresql.org/docs/17/indexes-ordering.html",
+      "html": "sources/html/indexes-ordering.html",
+      "markdown": "indexes/indexes-and-order-by.md",
+      "bytes": 17219
+    },
+    {
+      "url": "https://www.postgresql.org/docs/17/indexes-bitmap-scans.html",
+      "html": "sources/html/indexes-bitmap-scans.html",
+      "markdown": "indexes/combining-indexes.md",
+      "bytes": 17977
+    },
+    {
+      "url": "https://www.postgresql.org/docs/17/indexes-unique.html",
+      "html": "sources/html/indexes-unique.html",
+      "markdown": "indexes/unique-indexes.md",
+      "bytes": 15567
+    },
+    {
+      "url": "https://www.postgresql.org/docs/17/indexes-expressional.html",
+      "html": "sources/html/indexes-expressional.html",
+      "markdown": "indexes/indexes-on-expressions.md",
+      "bytes": 16463
+    },
+    {
+      "url": "https://www.postgresql.org/docs/17/indexes-partial.html",
+      "html": "sources/html/indexes-partial.html",
+      "markdown": "indexes/partial-indexes.md",
+      "bytes": 26427
+    },
+    {
+      "url": "https://www.postgresql.org/docs/17/indexes-index-only-scans.html",
+      "html": "sources/html/indexes-index-only-scans.html",
+      "markdown": "indexes/index-only-scans.md",
+      "bytes": 24550
+    },
+    {
+      "url": "https://www.postgresql.org/docs/17/indexes-opclass.html",
+      "html": "sources/html/indexes-opclass.html",
+      "markdown": "indexes/operator-classes.md",
+      "bytes": 20903
+    },
+    {
+      "url": "https://www.postgresql.org/docs/17/indexes-collations.html",
+      "html": "sources/html/indexes-collations.html",
+      "markdown": "indexes/indexes-and-collations.md",
+      "bytes": 13886
+    },
+    {
+      "url": "https://www.postgresql.org/docs/17/indexes-examine.html",
+      "html": "sources/html/indexes-examine.html",
+      "markdown": "indexes/examining-index-usage.md",
+      "bytes": 19614
+    },
+    {
+      "url": "https://www.postgresql.org/docs/17/using-explain.html",
+      "html": "sources/html/using-explain.html",
+      "markdown": "query-plans/using-explain.md",
+      "bytes": 63255
+    }
+  ]
+}
