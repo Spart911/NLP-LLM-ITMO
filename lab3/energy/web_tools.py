@@ -48,14 +48,18 @@ def read_page(url: str, *, enabled: bool = True, opener=None) -> dict:
         return {"ok": False, "error": str(exc)}
     request = Request(url, headers={"User-Agent": "Mozilla/5.0"})
     try:
+        published = ""
         if opener is None:
             with urlopen(request, timeout=20) as response:
                 final = response.geturl()
                 _public_http(final)
                 raw = response.read(500_000)
                 content_type = response.headers.get("Content-Type", "")
+                published = response.headers.get("Last-Modified", "")
         else:
-            final, content_type, raw = opener(url)
+            opened = opener(url)
+            final, content_type, raw = opened[:3]
+            published = opened[3] if len(opened) > 3 else ""
             _public_http(final)
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"Страница не открылась: {exc}"}
@@ -68,14 +72,17 @@ def read_page(url: str, *, enabled: bool = True, opener=None) -> dict:
     else:
         title = ""
         text = raw.decode("utf-8", errors="replace")
-    text = re.sub(r"\n{3,}", "\n\n", text).strip()[:4000]
-    return {"ok": True, "url": final, "title": title, "text": text}
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    edited = re.search(r"last edited on (\d{1,2} \w+ \d{4})", text, re.IGNORECASE)
+    if edited:
+        published = edited.group(1)
+    return {"ok": True, "url": final, "title": title, "text": text[:4000], "published": published}
 
 
 def _wiki_search(query: str, limit: int) -> list[dict]:
     url = (
         "https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&utf8=1"
-        f"&srlimit={limit}&srsearch={quote(query)}"
+        f"&srlimit={limit}&srprop=snippet|timestamp&srsearch={quote(query)}"
     )
     payload = json.loads(_get(url))
     found = []
@@ -87,6 +94,7 @@ def _wiki_search(query: str, limit: int) -> list[dict]:
                 "url": "https://en.wikipedia.org/wiki/" + quote(title.replace(" ", "_")),
                 "snippet": _TAG.sub("", item.get("snippet") or ""),
                 "source": "Wikipedia",
+                "published": str(item.get("timestamp") or "")[:10],
             }
         )
     return found
@@ -95,10 +103,28 @@ def _wiki_search(query: str, limit: int) -> list[dict]:
 def _ddg_search(query: str, limit: int) -> list[dict]:
     from ddgs import DDGS
 
-    with DDGS() as client:
-        rows = client.text(query, max_results=limit)
+    error: Exception | None = None
+    rows: list[dict] = []
+    for _attempt in range(4):
+        try:
+            with DDGS() as client:
+                rows = list(client.text(query, max_results=limit) or [])
+            error = None
+            break
+        except Exception as exc:  # noqa: BLE001
+            error = exc
+            if "impersonate" not in str(exc).lower():
+                raise
+    if error is not None:
+        raise error
     return [
-        {"title": row.get("title") or "", "url": row.get("href") or "", "snippet": row.get("body") or "", "source": "DuckDuckGo"}
+        {
+            "title": row.get("title") or "",
+            "url": row.get("href") or "",
+            "snippet": row.get("body") or "",
+            "source": "DuckDuckGo",
+            "published": "",
+        }
         for row in rows
     ]
 

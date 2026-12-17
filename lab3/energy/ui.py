@@ -7,7 +7,8 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from energy.config import QUERIES_PATH, REPORT_PATH, RESULTS_ROOT, redact
+from energy.config import LAB_ROOT, QUERIES_PATH, REPORT_PATH, RESULTS_ROOT, redact
+from energy.dataset import resolve_data
 
 HOST = "127.0.0.1"
 PORT = 8767
@@ -81,9 +82,14 @@ class Handler(BaseHTTPRequestHandler):
         if len(query) > 2000:
             self._json(400, {"error": "Слишком длинный запрос"})
             return
-        self._start(query)
+        try:
+            csv_path = store_csv(str(payload.get("csv") or ""))
+        except ValueError as exc:
+            self._json(400, {"error": str(exc)})
+            return
+        self._start(query, csv_path)
 
-    def _start(self, query: str) -> None:
+    def _start(self, query: str, csv_path: Path | None) -> None:
         global _busy
         with _lock:
             if _busy:
@@ -92,7 +98,7 @@ class Handler(BaseHTTPRequestHandler):
             _busy = True
             run_id = uuid.uuid4().hex[:12]
             _runs[run_id] = {"id": run_id, "status": "running", "error": ""}
-        threading.Thread(target=_execute, args=(run_id, query), daemon=True).start()
+        threading.Thread(target=_execute, args=(run_id, query, csv_path), daemon=True).start()
         self._json(202, {"id": run_id})
 
     def log_message(self, format: str, *args) -> None:
@@ -111,7 +117,23 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def _execute(run_id: str, query: str) -> None:
+def store_csv(text: str) -> Path | None:
+    cleaned = text.strip()
+    if not cleaned:
+        return None
+    if len(cleaned.encode("utf-8")) > 2_000_000:
+        raise ValueError("CSV больше 2 МБ")
+    header = cleaned.splitlines()[0].lower()
+    if "year" not in {part.strip() for part in header.split(",")}:
+        raise ValueError("В первой строке нужен столбец year")
+    folder = LAB_ROOT / "data" / "uploads"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{uuid.uuid4().hex[:12]}.csv"
+    path.write_text(cleaned + "\n", encoding="utf-8")
+    return resolve_data(path)
+
+
+def _execute(run_id: str, query: str, csv_path: Path | None = None) -> None:
     global _busy
     status = "done"
     html = ""
@@ -119,7 +141,7 @@ def _execute(run_id: str, query: str) -> None:
     try:
         from energy.agents import run_request
 
-        result = run_request(query, run_id=f"ui-{run_id}")
+        result = run_request(query, run_id=f"ui-{run_id}", csv_path=csv_path)
         html = result["html"]
         journal = result.get("journal") or []
         query = result.get("query") or query

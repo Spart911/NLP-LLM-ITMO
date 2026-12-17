@@ -56,6 +56,8 @@ class DataTests(unittest.TestCase):
         self.assertEqual(line["chart"]["kind"], "line")
         self.assertEqual(bar["chart"]["kind"], "bar")
         self.assertTrue(Path(line["chart"]["path"]).is_file())
+        self.assertFalse(board.plot_line(["Germany"], "coal_share_elec", 2010, 2023, "Еще одна линия")["ok"])
+        self.assertFalse(board.plot_bar(["Germany"], ["coal_share_elec"], [2023], "Еще столбцы")["ok"])
         foreign = LAB_ROOT / "data" / "extra-test.csv"
         try:
             foreign.write_text("country,iso_code,year,renewables_share_elec\nSpain,ESP,2020,40\n", encoding="utf-8")
@@ -126,6 +128,19 @@ class InterfaceTests(unittest.TestCase):
         self.assertIn("web_researcher", roles)
         self.assertTrue(any(event.get("kind") == "delegation" and event.get("context") for event in payload["events"]))
 
+    def test_uploaded_csv_stays_inside_the_lab(self) -> None:
+        from energy.ui import store_csv
+
+        path = store_csv("country,iso_code,year,renewables_share_elec\nSpain,ESP,2020,40\n")
+        self.assertIsNotNone(path)
+        try:
+            self.assertEqual(path.suffix, ".csv")
+            self.assertTrue(LAB_ROOT.resolve() in path.resolve().parents)
+            with self.assertRaises(ValueError):
+                store_csv("country,iso_code\nSpain,ESP\n")
+        finally:
+            path.unlink(missing_ok=True)
+
 
 class ReportTests(unittest.TestCase):
     def test_coordinator_isolates_children_and_embeds_charts(self) -> None:
@@ -174,8 +189,6 @@ class ReportTests(unittest.TestCase):
                     },
                     "d2",
                 ),
-                _call("web_search", {"query": "Germany nuclear phase-out 2023"}, "w1"),
-                AIMessage(content='{"facts": [], "unconfirmed": ["Поиск был недоступен"]}'),
                 _call(
                     "finish",
                     {
@@ -203,6 +216,10 @@ class ReportTests(unittest.TestCase):
         self.assertIn("data:image/png;base64,", result["html"])
         self.assertIn("Веб-поиск был недоступен", result["html"])
         self.assertGreaterEqual(result["html"].count("<img "), 2)
+        searches = [event for event in result["journal"] if event.get("tool") == "web_search"]
+        self.assertEqual(searches, [searches[0]])
+        self.assertEqual(searches[0]["status"], "error")
+        self.assertFalse(model.replies)
         tasks = [event.get("task") for event in result["journal"] if event.get("kind") == "delegation"]
         self.assertTrue(any("2023" in (task or "") for task in tasks))
 

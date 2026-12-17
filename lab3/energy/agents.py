@@ -3,14 +3,16 @@
 import json
 import shutil
 import uuid
+from datetime import date
 from pathlib import Path
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field, ValidationError
 
-from energy.config import DATA_CSV, MAIN_DELEGATIONS, MAIN_TURNS, RESULTS_ROOT, SUB_STEPS
+from energy.config import DATA_CSV, MAIN_DELEGATIONS, MAIN_TURNS, RESULTS_ROOT, SOURCE_PATH, SUB_STEPS
 from energy.data_tools import AnalystBoard
+from energy.dataset import load_table
 from energy.document import build_html
 from energy.journal import Journal
 from energy.llm import build_chat_model
@@ -76,6 +78,7 @@ def run_request(
     run_id: str | None = None,
     llm=None,
     out_dir: Path | None = None,
+    csv_path: Path | None = None,
 ) -> dict:
     run_id = run_id or uuid.uuid4().hex[:8]
     directory = out_dir or (RESULTS_ROOT / run_id)
@@ -85,11 +88,13 @@ def run_request(
     journal = Journal()
     parent_id = "main"
     model = llm or build_chat_model(max_tokens=2000)
+    table = csv_path or DATA_CSV
     state = {"delegations": 0, "analyses": [], "research": [], "narrative": {}}
+    attached = "Пользователь приложил свой CSV." if table.resolve() != DATA_CSV.resolve() else "Данные уже подготовлены."
 
     def execute(name: str, arguments: dict):
         if name == "delegate":
-            return _delegate(arguments, state, journal, parent_id, model, directory, web_unavailable)
+            return _delegate(arguments, state, journal, parent_id, model, directory, web_unavailable, table)
         if name == "finish":
             try:
                 state["narrative"] = FinishArgs.model_validate(arguments).model_dump()
@@ -100,7 +105,7 @@ def run_request(
 
     messages = [
         SystemMessage(content=COORDINATOR),
-        HumanMessage(content=f"Запрос пользователя:\n{query}\n\nДанные уже подготовлены, путь исполнителю передает программа."),
+        HumanMessage(content=f"Запрос пользователя:\n{query}\n\n{attached} Путь исполнителю передает программа."),
     ]
     run_tool_loop(
         model,
@@ -116,7 +121,14 @@ def run_request(
     )
     if state["delegations"] >= MAIN_DELEGATIONS:
         journal.add(kind="stop", status="ok", session_id=parent_id, parent_id=None, role="coordinator", reason="delegation_limit")
-    html = build_html(query, state["narrative"], state["analyses"], state["research"], web_unavailable=web_unavailable)
+    html = build_html(
+        query,
+        state["narrative"],
+        state["analyses"],
+        state["research"],
+        web_unavailable=web_unavailable,
+        source=_source_for(table),
+    )
     report_path = directory / "report.html"
     report_path.write_text(html, encoding="utf-8")
     (directory / "journal.json").write_text(
@@ -136,7 +148,7 @@ def run_request(
     }
 
 
-def _delegate(arguments, state, journal, parent_id, model, directory, web_unavailable) -> dict:
+def _delegate(arguments, state, journal, parent_id, model, directory, web_unavailable, csv_path) -> dict:
     if state["delegations"] >= MAIN_DELEGATIONS:
         return {"ok": False, "error": "Лимит поручений исчерпан."}
     try:
@@ -157,7 +169,7 @@ def _delegate(arguments, state, journal, parent_id, model, directory, web_unavai
     )
     try:
         if task.agent == "data_analyst":
-            result = _analyst(task.task, task.expected, task.context, child_id, parent_id, journal, model, directory)
+            result = _analyst(task.task, task.expected, task.context, child_id, parent_id, journal, model, directory, csv_path)
             state["analyses"].append(result)
         elif task.agent == "web_researcher":
             result = _researcher(task.task, task.expected, task.context, child_id, parent_id, journal, model, web_unavailable)
@@ -179,8 +191,8 @@ def _delegate(arguments, state, journal, parent_id, model, directory, web_unavai
     return _brief_payload(result)
 
 
-def _analyst(task, expected, context, session_id, parent_id, journal, model, directory) -> dict:
-    board = AnalystBoard(DATA_CSV, directory / "charts")
+def _analyst(task, expected, context, session_id, parent_id, journal, model, directory, csv_path) -> dict:
+    board = AnalystBoard(csv_path, directory / "charts")
     tools = _analyst_tools()
 
     def execute(name: str, arguments: dict):
@@ -205,7 +217,7 @@ def _analyst(task, expected, context, session_id, parent_id, journal, model, dir
         model,
         tools,
         execute,
-        [SystemMessage(content=ANALYST), HumanMessage(content=_child_message(task, expected, context) + f"\n\nФайл данных: {DATA_CSV.name}")],
+        [SystemMessage(content=ANALYST), HumanMessage(content=_child_message(task, expected, context) + f"\n\nФайл данных: {csv_path.name}")],
         limit=SUB_STEPS,
         journal=journal,
         session_id=session_id,
@@ -226,22 +238,53 @@ def _analyst(task, expected, context, session_id, parent_id, journal, model, dir
 
 
 def _researcher(task, expected, context, session_id, parent_id, journal, model, web_unavailable) -> dict:
-    board = {"queries": [], "urls": set(), "pages": []}
+    if web_unavailable:
+        journal.add(kind="session", status="started", session_id=session_id, parent_id=parent_id, role="web_researcher")
+        journal.add(
+            kind="tool",
+            status="error",
+            session_id=session_id,
+            parent_id=parent_id,
+            role="web_researcher",
+            tool="web_search",
+            arguments={"query": task[:180]},
+            summary="Веб-поиск недоступен.",
+        )
+        journal.add(kind="stop", status="error", session_id=session_id, parent_id=parent_id, role="web_researcher", reason="web_unavailable")
+        return {
+            "ok": False,
+            "status": "error",
+            "error": "Веб-поиск недоступен.",
+            "facts": [],
+            "unconfirmed": ["Поиск в интернете для этого прогона отключен."],
+            "queries": [],
+        }
+    board = {"queries": [], "urls": set(), "pages": [], "dates": {}, "searches": 0, "reads": 0}
     tools = _research_tools()
 
     def execute(name: str, arguments: dict):
         if name == "web_search":
-            found = web_search(str(arguments.get("query") or ""), enabled=not web_unavailable)
+            if board["searches"] >= 3:
+                return {"ok": False, "error": "Поисковых запросов достаточно. Прочитай страницы или верни JSON."}
+            board["searches"] += 1
+            found = web_search(str(arguments.get("query") or ""))
             if found.get("ok"):
                 board["queries"].append(found["query"])
                 for item in found["results"]:
                     board["urls"].add(item["url"])
+                    if item.get("published"):
+                        board["dates"][item["url"]] = item["published"]
             return found
         if name == "read_page":
-            page = read_page(str(arguments.get("url") or ""), enabled=not web_unavailable)
+            if board["reads"] >= 3:
+                return {"ok": False, "error": "Страниц достаточно. Верни JSON."}
+            board["reads"] += 1
+            page = read_page(str(arguments.get("url") or ""))
             if page.get("ok"):
                 board["urls"].add(page["url"])
                 board["pages"].append(page)
+                if page.get("published"):
+                    board["dates"][page["url"]] = page["published"]
             return page
         return {"ok": False, "error": "Неизвестный инструмент"}
 
@@ -270,11 +313,14 @@ def _researcher(task, expected, context, session_id, parent_id, journal, model, 
                     "relation": "Фрагмент прочитанной страницы.",
                     "url": page["url"],
                     "source": page.get("title") or page["url"],
-                    "published": "",
+                    "published": page.get("published") or "",
                     "hypothesis": True,
                 }
             )
-    status = "error" if web_unavailable else "ok"
+    for fact in facts:
+        if not fact.get("published"):
+            fact["published"] = board["dates"].get(fact["url"], "")
+    status = "ok"
     return {
         "ok": status == "ok",
         "status": status,
@@ -282,6 +328,27 @@ def _researcher(task, expected, context, session_id, parent_id, journal, model, 
         "facts": facts,
         "unconfirmed": unconfirmed,
         "queries": board["queries"],
+    }
+
+
+def _source_for(csv_path: Path) -> dict:
+    if csv_path.resolve() == DATA_CSV.resolve() and SOURCE_PATH.is_file():
+        return json.loads(SOURCE_PATH.read_text(encoding="utf-8"))
+    frame = load_table(csv_path)
+    countries = []
+    if "country" in frame.columns:
+        for country, group in frame.groupby("country"):
+            code = str(group["iso_code"].iloc[0]) if "iso_code" in group.columns else ""
+            countries.append({"country": str(country), "iso_code": code})
+    years = frame["year"].dropna() if "year" in frame.columns else []
+    period = [int(years.min()), int(years.max())] if len(years) else ["", ""]
+    return {
+        "title": f"Загруженный файл {csv_path.name}",
+        "fetched": date.today().isoformat(),
+        "countries": countries,
+        "period": period,
+        "csv_url": "",
+        "repository": csv_path.name,
     }
 
 

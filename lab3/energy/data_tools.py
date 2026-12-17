@@ -112,6 +112,8 @@ class AnalystBoard:
         return {"ok": True, "column": column, "rows": rows}
 
     def plot_line(self, countries: list[str], column: str, year_from: int, year_to: int, title: str) -> dict:
+        if any(chart["kind"] == "line" for chart in self.charts):
+            return {"ok": False, "error": "Линейный график уже есть. Построй столбчатую диаграмму или верни JSON."}
         column = _measures([column])[0]
         frame = select_years(select_countries(self.frame, countries), year_from, year_to).sort_values("year")
         figure, axis = plt.subplots(figsize=(8, 4.5))
@@ -128,6 +130,8 @@ class AnalystBoard:
         return {"ok": True, "chart": chart}
 
     def plot_bar(self, countries: list[str], columns: list[str], years: list[int], title: str) -> dict:
+        if any(chart["kind"] == "bar" for chart in self.charts):
+            return {"ok": False, "error": "Столбчатая диаграмма уже есть. Посчитай показатели или верни JSON."}
         columns = _measures(columns)
         years = [int(year) for year in years][:2]
         if not years:

@@ -10,3 +10,4 @@ __pycache__/
 *.sqlite
 lab1/data/
 lab2/indexes/
+lab3/data/uploads/

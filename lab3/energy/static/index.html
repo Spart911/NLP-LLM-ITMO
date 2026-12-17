@@ -22,6 +22,8 @@
     form { display: flex; gap: 8px; align-items: flex-start; max-width: 860px; }
     textarea { flex: 1; min-height: 88px; border: 1px solid #cfcfcf; border-radius: 6px; padding: 8px 10px; background: #fff; resize: vertical; }
     button[type="submit"] { border: 0; background: #1c1c1c; color: #fff; border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+    .file { display: flex; flex-direction: column; gap: 4px; color: #5c5c5c; font-size: 12px; }
+    .file input { max-width: 180px; }
     button[type="submit"]:disabled { opacity: 0.45; cursor: wait; }
     #status { margin: 12px 0 0; color: #5c5c5c; }
     .trace { max-width: 920px; margin-top: 20px; }
@@ -75,6 +77,9 @@
       <p id="summary" class="summary">Запрос уходит координатору. Он сам решает, какие расчеты и какой внешний поиск нужны.</p>
       <form id="ask">
         <textarea id="query" placeholder="Сравните структуру выработки Германии, Франции и Польши в 2010–2023"></textarea>
+        <label class="file">CSV
+          <input id="csv" type="file" accept=".csv,text/csv">
+        </label>
         <button type="submit">Собрать отчет</button>
       </form>
       <p id="status"></p>
@@ -90,6 +95,7 @@
     const summary = document.querySelector("#summary");
     const ask = document.querySelector("#ask");
     const query = document.querySelector("#query");
+    const csvInput = document.querySelector("#csv");
     const status = document.querySelector("#status");
     const trace = document.querySelector("#trace");
     const frame = document.querySelector("#frame");
@@ -138,7 +144,7 @@
       title.textContent = item.title;
       ask.hidden = item.kind !== "ask";
       summary.textContent = item.kind === "ask"
-        ? "Запрос уходит координатору. Он сам решает, какие расчеты и какой внешний поиск нужны."
+        ? "Запрос уходит координатору. Свой CSV можно приложить, иначе берется подготовленный срез Германии, Франции и Польши."
         : item.kind === "document"
           ? "Как устроены роли, журнал поручений и три прогона."
           : "Журнал показывает, кому координатор поручил работу и какие инструменты сработали. Ниже собранный отчет.";
@@ -173,10 +179,11 @@
       ask.querySelector("button").disabled = true;
       clearView();
       status.textContent = "Координатор собирает отчет";
+      const csv = csvInput.files[0] ? await csvInput.files[0].text() : "";
       const started = await fetch("/api/ask", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({query: text})
+        body: JSON.stringify({query: text, csv})
       });
       const payload = await started.json();
       if (!started.ok) {

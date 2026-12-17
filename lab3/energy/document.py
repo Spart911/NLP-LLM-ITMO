@@ -8,8 +8,17 @@ from pathlib import Path
 from energy.config import SOURCE_PATH
 
 
-def build_html(query: str, narrative: dict, analyses: list[dict], research: list[dict], *, web_unavailable: bool) -> str:
-    source = json.loads(SOURCE_PATH.read_text(encoding="utf-8")) if SOURCE_PATH.is_file() else {}
+def build_html(
+    query: str,
+    narrative: dict,
+    analyses: list[dict],
+    research: list[dict],
+    *,
+    web_unavailable: bool,
+    source: dict | None = None,
+) -> str:
+    if source is None:
+        source = json.loads(SOURCE_PATH.read_text(encoding="utf-8")) if SOURCE_PATH.is_file() else {}
     metrics = _metrics(analyses)
     charts = _charts(analyses)
     facts = _facts(research)
@@ -33,7 +42,7 @@ def build_html(query: str, narrative: dict, analyses: list[dict], research: list
             "Выработка электроэнергии — в ТВт·ч, доли — в процентах выработки."
         )
         + "</p>",
-        f"<p>Источник данных: <a href=\"{escape(source.get('csv_url', ''))}\">{escape(source.get('repository', 'OWID'))}</a>.</p>",
+        _source_link(source),
         "<h2>Резюме</h2>",
         _paragraphs(narrative.get("summary") or _fallback_summary(analyses)),
         "<h2>Анализ</h2>",
@@ -58,6 +67,14 @@ def build_html(query: str, narrative: dict, analyses: list[dict], research: list
     return "\n".join(part for part in parts if part)
 
 
+def _source_link(source: dict) -> str:
+    url = source.get("csv_url") or ""
+    name = source.get("repository") or source.get("title") or "файл"
+    if url:
+        return f"<p>Источник данных: <a href=\"{escape(url)}\">{escape(name)}</a>.</p>"
+    return f"<p>Файл данных: {escape(str(name))}.</p>"
+
+
 def _section(title: str, body) -> str:
     if body is False or body is None or body == "":
         return ""
@@ -78,7 +95,7 @@ def _metrics(analyses: list[dict]) -> list[dict]:
     rows = []
     for analysis in analyses:
         for metric in analysis.get("metrics") or []:
-            key = (metric.get("group"), metric.get("label"), metric.get("period"), metric.get("value"))
+            key = (metric.get("group"), metric.get("label"), metric.get("period"))
             if key in seen or metric.get("value") is None:
                 continue
             seen.add(key)
