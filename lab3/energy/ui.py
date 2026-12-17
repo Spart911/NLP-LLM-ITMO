@@ -1,0 +1,152 @@
+"""Страница координатора. Пользователь задает запрос и не выбирает исполнителя."""
+
+import json
+import threading
+import traceback
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from energy.config import REPORT_PATH, RESULTS_ROOT, redact
+
+HOST = "127.0.0.1"
+PORT = 8767
+PAGE = Path(__file__).resolve().parent / "static" / "index.html"
+
+_runs: dict[str, dict] = {}
+_lock = threading.Lock()
+_busy = False
+
+
+def serve(host: str = HOST, port: int = PORT) -> None:
+    server = ThreadingHTTPServer((host, port), Handler)
+    print(f"Интерфейс: http://{host}:{port}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print()
+    finally:
+        server.server_close()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:  # noqa: N802
+        path = self.path.split("?", 1)[0]
+        if path == "/":
+            self._bytes(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            return
+        if path == "/api/menu":
+            self._json(200, _menu())
+            return
+        if path == "/api/report":
+            if not REPORT_PATH.is_file():
+                self._json(404, {"error": "Отчет появится после прогонов"})
+                return
+            self._json(200, {"markdown": redact(REPORT_PATH.read_text(encoding="utf-8"))})
+            return
+        if path.startswith("/api/saved/"):
+            name = path.removeprefix("/api/saved/")
+            html_path = _saved_html(name)
+            if html_path is None:
+                self._json(404, {"error": "Сохраненного отчета нет"})
+                return
+            self._json(200, {"html": html_path.read_text(encoding="utf-8")})
+            return
+        if path.startswith("/api/runs/"):
+            run_id = path.removeprefix("/api/runs/")
+            with _lock:
+                stored = _runs.get(run_id)
+                run = dict(stored) if stored is not None else None
+            if run is None:
+                self._json(404, {"error": "Прогон не найден"})
+                return
+            self._json(200, run)
+            return
+        self._json(404, {"error": "Не найдено"})
+
+    def do_POST(self) -> None:  # noqa: N802
+        if self.path.split("?", 1)[0] != "/api/ask":
+            self._json(404, {"error": "Не найдено"})
+            return
+        length = int(self.headers.get("Content-Length", "0"))
+        try:
+            payload = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            self._json(400, {"error": "Нужен JSON"})
+            return
+        query = str(payload.get("query") or "").strip()
+        if not query:
+            self._json(400, {"error": "Нужен запрос"})
+            return
+        if len(query) > 2000:
+            self._json(400, {"error": "Слишком длинный запрос"})
+            return
+        self._start(query)
+
+    def _start(self, query: str) -> None:
+        global _busy
+        with _lock:
+            if _busy:
+                self._json(409, {"error": "Уже идет другой прогон"})
+                return
+            _busy = True
+            run_id = uuid.uuid4().hex[:12]
+            _runs[run_id] = {"id": run_id, "status": "running", "error": ""}
+        threading.Thread(target=_execute, args=(run_id, query), daemon=True).start()
+        self._json(202, {"id": run_id})
+
+    def log_message(self, format: str, *args) -> None:
+        return
+
+    def _json(self, status: int, payload: object) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode()
+        self._bytes(status, body, "application/json; charset=utf-8")
+
+    def _bytes(self, status: int, body: bytes, content_type: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def _execute(run_id: str, query: str) -> None:
+    global _busy
+    status = "done"
+    html = ""
+    error = ""
+    try:
+        from energy.agents import run_request
+
+        result = run_request(query, run_id=f"ui-{run_id}")
+        html = result["html"]
+    except Exception:
+        status = "error"
+        error = redact(traceback.format_exc())
+    with _lock:
+        _runs[run_id]["status"] = status
+        _runs[run_id]["html"] = html
+        _runs[run_id]["error"] = error
+        _busy = False
+
+
+def _menu() -> list[dict]:
+    items = [{"id": "ask", "title": "Запрос", "kind": "ask"}]
+    if RESULTS_ROOT.is_dir():
+        for directory in sorted(RESULTS_ROOT.iterdir()):
+            if (directory / "report.html").is_file() and _saved_html(directory.name):
+                items.append({"id": directory.name, "title": directory.name, "kind": "saved"})
+    if REPORT_PATH.is_file():
+        items.append({"id": "report", "title": "Отчет", "kind": "document"})
+    return items
+
+
+def _saved_html(name: str) -> Path | None:
+    if not name or "/" in name or name.startswith("."):
+        return None
+    path = (RESULTS_ROOT / name / "report.html").resolve()
+    root = RESULTS_ROOT.resolve()
+    if path != root and root not in path.parents:
+        return None
+    return path if path.is_file() else None

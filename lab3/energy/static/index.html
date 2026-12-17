@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Энергетика: отчет</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body { margin: 0; background: #fff; color: #1c1c1c; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    button, textarea { font: inherit; color: inherit; }
+    .app { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
+    aside { border-right: 1px solid #e4e4e4; }
+    .brand { margin: 0; padding: 20px 16px 8px; font-size: 16px; font-weight: 600; }
+    nav { display: flex; flex-direction: column; padding: 8px; }
+    nav button { text-align: left; border: 0; background: transparent; border-radius: 6px; padding: 8px 10px; cursor: pointer; }
+    nav button[aria-current="true"] { background: #f2f2f2; }
+    main { min-width: 0; padding: 20px 24px 32px; }
+    h1 { margin: 0 0 4px; font-size: 22px; font-weight: 600; }
+    .summary { margin: 0 0 16px; max-width: 70ch; color: #5c5c5c; }
+    form { display: flex; gap: 8px; align-items: flex-start; max-width: 860px; }
+    textarea { flex: 1; min-height: 88px; border: 1px solid #cfcfcf; border-radius: 6px; padding: 8px 10px; background: #fff; resize: vertical; }
+    button[type="submit"] { border: 0; background: #1c1c1c; color: #fff; border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+    button[type="submit"]:disabled { opacity: 0.45; cursor: wait; }
+    #status { margin: 12px 0 0; color: #5c5c5c; }
+    iframe { width: 100%; min-height: calc(100vh - 180px); margin-top: 16px; border: 1px solid #e4e4e4; border-radius: 8px; background: #fff; }
+    .report { max-width: 860px; margin-top: 12px; white-space: pre-wrap; }
+    @media (max-width: 800px) {
+      .app { grid-template-columns: 1fr; }
+      aside { border-right: 0; border-bottom: 1px solid #e4e4e4; }
+      nav { flex-direction: row; overflow-x: auto; }
+      form { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside>
+      <p class="brand">Энергетика</p>
+      <nav id="menu"></nav>
+    </aside>
+    <main>
+      <h1 id="title">Запрос</h1>
+      <p class="summary">Запрос уходит координатору. Он сам решает, какие расчеты и какой внешний поиск нужны.</p>
+      <form id="ask">
+        <textarea id="query" placeholder="Сравните структуру выработки Германии, Франции и Польши в 2010–2023"></textarea>
+        <button type="submit">Собрать отчет</button>
+      </form>
+      <p id="status"></p>
+      <iframe id="frame" hidden title="Отчет"></iframe>
+      <article id="writeup" class="report" hidden></article>
+    </main>
+  </div>
+  <script>
+    const menu = document.querySelector("#menu");
+    const title = document.querySelector("#title");
+    const ask = document.querySelector("#ask");
+    const query = document.querySelector("#query");
+    const status = document.querySelector("#status");
+    const frame = document.querySelector("#frame");
+    const writeup = document.querySelector("#writeup");
+    let current = "ask";
+
+    async function loadMenu() {
+      const items = await (await fetch("/api/menu")).json();
+      menu.replaceChildren();
+      for (const item of items) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = item.title;
+        button.dataset.id = item.id;
+        button.dataset.kind = item.kind;
+        if (item.id === current) button.setAttribute("aria-current", "true");
+        button.addEventListener("click", () => openItem(item));
+        menu.append(button);
+      }
+    }
+
+    async function openItem(item) {
+      current = item.id;
+      title.textContent = item.title;
+      ask.hidden = item.kind !== "ask";
+      frame.hidden = true;
+      writeup.hidden = true;
+      status.textContent = "";
+      for (const button of menu.querySelectorAll("button")) {
+        button.toggleAttribute("aria-current", button.dataset.id === item.id);
+      }
+      if (item.kind === "saved") {
+        const saved = await (await fetch("/api/saved/" + encodeURIComponent(item.id))).json();
+        frame.hidden = false;
+        frame.srcdoc = saved.html;
+      }
+      if (item.kind === "document") {
+        const report = await (await fetch("/api/report")).json();
+        writeup.hidden = false;
+        writeup.textContent = report.markdown || report.error || "";
+      }
+    }
+
+    ask.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const text = query.value.trim();
+      if (!text) return;
+      ask.querySelector("button").disabled = true;
+      status.textContent = "Координатор собирает отчет";
+      frame.hidden = true;
+      const started = await fetch("/api/ask", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({query: text})
+      });
+      const payload = await started.json();
+      if (!started.ok) {
+        status.textContent = payload.error || "Запрос не принят";
+        ask.querySelector("button").disabled = false;
+        return;
+      }
+      const timer = setInterval(async () => {
+        const run = await (await fetch("/api/runs/" + payload.id)).json();
+        if (run.status === "running") return;
+        clearInterval(timer);
+        ask.querySelector("button").disabled = false;
+        if (run.status === "error") {
+          status.textContent = "Прогон остановился с ошибкой";
+          writeup.hidden = false;
+          writeup.textContent = run.error || "";
+          return;
+        }
+        status.textContent = "Отчет готов";
+        frame.hidden = false;
+        frame.srcdoc = run.html;
+        await loadMenu();
+      }, 1500);
+    });
+
+    loadMenu();
+  </script>
+</body>
+</html>
