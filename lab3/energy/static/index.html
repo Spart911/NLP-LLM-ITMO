@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Энергетика: отчет</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body { margin: 0; background: #fff; color: #1c1c1c; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    button, textarea { font: inherit; color: inherit; }
+    a { color: #1c1c1c; }
+    .app { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
+    aside { border-right: 1px solid #e4e4e4; }
+    .brand { margin: 0; padding: 20px 16px 8px; font-size: 16px; font-weight: 600; }
+    nav { display: flex; flex-direction: column; padding: 8px; }
+    nav button { text-align: left; border: 0; background: transparent; border-radius: 6px; padding: 8px 10px; cursor: pointer; }
+    nav button[aria-current="true"] { background: #f2f2f2; }
+    main { min-width: 0; padding: 20px 24px 40px; }
+    h1 { margin: 0 0 4px; font-size: 22px; font-weight: 600; }
+    .summary { margin: 0 0 16px; max-width: 78ch; color: #5c5c5c; }
+    form { display: flex; gap: 8px; align-items: flex-start; max-width: 860px; }
+    textarea { flex: 1; min-height: 88px; border: 1px solid #cfcfcf; border-radius: 6px; padding: 8px 10px; background: #fff; resize: vertical; }
+    button[type="submit"] { border: 0; background: #1c1c1c; color: #fff; border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+    .file { display: flex; flex-direction: column; gap: 4px; color: #5c5c5c; font-size: 12px; }
+    .file input { max-width: 180px; }
+    button[type="submit"]:disabled { opacity: 0.45; cursor: wait; }
+    #status { margin: 12px 0 0; color: #5c5c5c; }
+    .trace { max-width: 920px; margin-top: 20px; }
+    .trace h2 { margin: 0 0 8px; font-size: 16px; }
+    .query { margin: 0 0 12px; }
+    .notice { margin: 0 0 12px; color: #5c5c5c; }
+    .steps { list-style: none; margin: 0; padding: 0; }
+    .step { margin: 0 0 8px; padding: 10px 12px; border: 1px solid #e4e4e4; border-radius: 8px; background: #fff; }
+    .step.child { margin-left: 28px; }
+    .step header { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+    .step header strong { font-size: 14px; }
+    .step header span, .step .meta { color: #5c5c5c; font-size: 12px; }
+    .step.error { border-color: #b42318; }
+    .step p { margin: 6px 0 0; white-space: pre-wrap; }
+    .step details { margin-top: 6px; }
+    .step summary { cursor: pointer; color: #5c5c5c; }
+    iframe { width: 100%; height: 70vh; margin-top: 16px; border: 1px solid #e4e4e4; border-radius: 8px; background: #fff; }
+    .report { max-width: 920px; margin-top: 12px; }
+    .report h1, .report h2, .report h3 { margin: 22px 0 8px; font-weight: 600; }
+    .report h1 { font-size: 26px; }
+    .report h2 { font-size: 18px; }
+    .report h3 { font-size: 16px; }
+    .report p, .report blockquote { margin: 8px 0; }
+    .report ul, .report ol { margin: 8px 0; padding-left: 22px; }
+    .report blockquote { padding-left: 12px; border-left: 3px solid #e4e4e4; color: #3a3a3a; }
+    .report table { width: 100%; margin: 12px 0 18px; border-collapse: collapse; font-size: 13px; }
+    .report th, .report td { border: 1px solid #e4e4e4; padding: 6px 8px; text-align: left; vertical-align: top; }
+    .report th { background: #fafafa; }
+    .report code { padding: 1px 4px; background: #f6f6f6; border-radius: 4px; font: 12px/1.4 ui-monospace, Menlo, monospace; }
+    .report pre { margin: 12px 0; padding: 12px 14px; overflow: auto; white-space: pre-wrap; background: #fafafa; border: 1px solid #e4e4e4; border-radius: 8px; }
+    .report pre code { padding: 0; background: transparent; }
+    .report .mermaid { margin: 12px 0; padding: 8px; overflow: auto; white-space: pre-wrap; background: #fafafa; border: 1px solid #e4e4e4; border-radius: 8px; }
+    @media (max-width: 800px) {
+      .app { grid-template-columns: 1fr; }
+      aside { border-right: 0; border-bottom: 1px solid #e4e4e4; }
+      nav { flex-direction: row; overflow-x: auto; }
+      nav button { white-space: nowrap; }
+      form { flex-direction: column; }
+      .step.child { margin-left: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside>
+      <p class="brand">Энергетика</p>
+      <nav id="menu"></nav>
+    </aside>
+    <main>
+      <h1 id="title">Запрос</h1>
+      <p id="summary" class="summary">Запрос уходит координатору. Он сам решает, какие расчеты и какой внешний поиск нужны.</p>
+      <form id="ask">
+        <textarea id="query" placeholder="Сравните структуру выработки Германии, Франции и Польши в 2010–2023"></textarea>
+        <label class="file">CSV
+          <input id="csv" type="file" accept=".csv,text/csv">
+        </label>
+        <button type="submit">Собрать отчет</button>
+      </form>
+      <p id="status"></p>
+      <section id="trace" class="trace" hidden></section>
+      <iframe id="frame" hidden title="Отчет"></iframe>
+      <article id="writeup" class="report" hidden></article>
+    </main>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+  <script>
+    const menu = document.querySelector("#menu");
+    const title = document.querySelector("#title");
+    const summary = document.querySelector("#summary");
+    const ask = document.querySelector("#ask");
+    const query = document.querySelector("#query");
+    const csvInput = document.querySelector("#csv");
+    const status = document.querySelector("#status");
+    const trace = document.querySelector("#trace");
+    const frame = document.querySelector("#frame");
+    const writeup = document.querySelector("#writeup");
+    const roles = {
+      coordinator: "Координатор",
+      data_analyst: "Аналитик данных",
+      web_researcher: "Веб-исследователь"
+    };
+    const reasons = {
+      model_answered: "сессия ответила",
+      step_limit: "лимит шагов",
+      finished: "отчет собран",
+      delegation_limit: "лимит поручений"
+    };
+    let current = "ask";
+
+    if (window.mermaid) mermaid.initialize({ startOnLoad: false, theme: "neutral", securityLevel: "strict" });
+
+    async function loadMenu() {
+      const items = await (await fetch("/api/menu")).json();
+      menu.replaceChildren();
+      for (const item of items) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = item.title;
+        button.dataset.id = item.id;
+        button.dataset.kind = item.kind;
+        if (item.id === current) button.setAttribute("aria-current", "true");
+        button.addEventListener("click", () => openItem(item));
+        menu.append(button);
+      }
+    }
+
+    function clearView() {
+      frame.hidden = true;
+      writeup.hidden = true;
+      writeup.replaceChildren();
+      trace.hidden = true;
+      trace.replaceChildren();
+      status.textContent = "";
+    }
+
+    async function openItem(item) {
+      current = item.id;
+      title.textContent = item.title;
+      ask.hidden = item.kind !== "ask";
+      summary.textContent = item.kind === "ask"
+        ? "Запрос уходит координатору. Свой CSV можно приложить, иначе берется подготовленный срез Германии, Франции и Польши."
+        : item.kind === "document"
+          ? "Как устроены роли, журнал поручений и три прогона."
+          : "Журнал показывает, кому координатор поручил работу и какие инструменты сработали. Ниже собранный отчет.";
+      clearView();
+      for (const button of menu.querySelectorAll("button")) {
+        button.toggleAttribute("aria-current", button.dataset.id === item.id);
+      }
+      if (item.kind === "saved") {
+        const saved = await (await fetch("/api/saved/" + encodeURIComponent(item.id))).json();
+        showRun(saved);
+      }
+      if (item.kind === "document") {
+        const report = await (await fetch("/api/report")).json();
+        writeup.hidden = false;
+        writeup.append(renderArticle(report.markdown || report.error || ""));
+      }
+    }
+
+    function showRun(run) {
+      trace.hidden = false;
+      trace.append(renderTrace(run));
+      if (run.html) {
+        frame.hidden = false;
+        frame.srcdoc = run.html;
+      }
+    }
+
+    ask.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const text = query.value.trim();
+      if (!text) return;
+      ask.querySelector("button").disabled = true;
+      clearView();
+      status.textContent = "Координатор собирает отчет";
+      const csv = csvInput.files[0] ? await csvInput.files[0].text() : "";
+      const started = await fetch("/api/ask", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({query: text, csv})
+      });
+      const payload = await started.json();
+      if (!started.ok) {
+        status.textContent = payload.error || "Запрос не принят";
+        ask.querySelector("button").disabled = false;
+        return;
+      }
+      const timer = setInterval(async () => {
+        const run = await (await fetch("/api/runs/" + payload.id)).json();
+        if (run.status === "running") return;
+        clearInterval(timer);
+        ask.querySelector("button").disabled = false;
+        if (run.status === "error") {
+          status.textContent = "Прогон остановился с ошибкой";
+          writeup.hidden = false;
+          writeup.textContent = run.error || "";
+          return;
+        }
+        status.textContent = "Отчет готов";
+        showRun(run);
+        await loadMenu();
+      }, 1500);
+    });
+
+    function renderTrace(run) {
+      const wrap = document.createElement("div");
+      const heading = document.createElement("h2");
+      heading.textContent = "Журнал поручений";
+      wrap.append(heading);
+      if (run.query) {
+        const asked = document.createElement("p");
+        asked.className = "query";
+        asked.textContent = run.query;
+        wrap.append(asked);
+      }
+      if (run.web_unavailable) {
+        const note = document.createElement("p");
+        note.className = "notice";
+        note.textContent = "Поиск для этого прогона отключен.";
+        wrap.append(note);
+      }
+      const list = document.createElement("ol");
+      list.className = "steps";
+      for (const event of run.events || []) list.append(renderEvent(event));
+      wrap.append(list);
+      return wrap;
+    }
+
+    function renderEvent(event) {
+      const item = document.createElement("li");
+      item.className = "step" + (event.parent_id ? " child" : "") + (event.status === "error" ? " error" : "");
+      const header = document.createElement("header");
+      const who = document.createElement("strong");
+      who.textContent = label(event);
+      header.append(who);
+      const session = document.createElement("span");
+      session.textContent = [event.session_id, event.parent_id ? "родитель " + event.parent_id : ""].filter(Boolean).join(" · ");
+      header.append(session);
+      if (event.status) {
+        const state = document.createElement("span");
+        state.textContent = event.status;
+        header.append(state);
+      }
+      item.append(header);
+      const body = eventBody(event);
+      if (body) item.append(body);
+      return item;
+    }
+
+    function label(event) {
+      const role = roles[event.role] || event.role || "Сессия";
+      if (event.kind === "session") return role + " открыл сессию";
+      if (event.kind === "delegation" && event.reason === "returned") return role + " вернул результат";
+      if (event.kind === "delegation") return role + " получил поручение";
+      if (event.kind === "tool") return role + " · " + (event.tool || "инструмент");
+      if (event.kind === "stop") return role + " остановился: " + (reasons[event.reason] || event.reason || "");
+      if (event.kind === "error") return role + " · ошибка";
+      return role;
+    }
+
+    function eventBody(event) {
+      if (event.kind === "delegation" && event.reason !== "returned") {
+        const box = document.createElement("div");
+        box.append(paragraph("Задача", event.task));
+        box.append(paragraph("Ожидаемый результат", event.expected));
+        box.append(paragraph("Контекст", event.context || "нет"));
+        return box;
+      }
+      if (event.kind === "tool") {
+        const box = document.createElement("div");
+        const args = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = "Аргументы и ответ";
+        const text = document.createElement("p");
+        text.textContent = [formatArgs(event.arguments), event.summary || ""].filter(Boolean).join("\n\n");
+        args.append(summary, text);
+        box.append(args);
+        return box;
+      }
+      if (event.summary) return paragraph("", event.summary);
+      return null;
+    }
+
+    function paragraph(name, value) {
+      const node = document.createElement("p");
+      node.textContent = name ? name + ": " + (value || "") : (value || "");
+      return node;
+    }
+
+    function formatArgs(args) {
+      if (!args || typeof args !== "object") return "";
+      return Object.entries(args).map(([key, value]) => key + ": " + (typeof value === "string" ? value : JSON.stringify(value))).join("\n");
+    }
+
+    function renderArticle(markdown) {
+      const article = document.createElement("article");
+      article.className = "report";
+      const lines = String(markdown || "").replace(/\r\n/g, "\n").split("\n");
+      let index = 0;
+      const diagrams = [];
+      while (index < lines.length) {
+        const line = lines[index];
+        if (!line.trim()) { index += 1; continue; }
+        if (line.trim() === "---") { index += 1; continue; }
+        if (line.startsWith("```")) {
+          const lang = line.slice(3).trim();
+          const body = [];
+          index += 1;
+          while (index < lines.length && !lines[index].startsWith("```")) { body.push(lines[index]); index += 1; }
+          index += 1;
+          if (lang === "mermaid") {
+            const node = document.createElement("div");
+            node.className = "mermaid";
+            node.textContent = body.join("\n");
+            article.append(node);
+            diagrams.push(node);
+          } else {
+            const pre = document.createElement("pre");
+            const code = document.createElement("code");
+            code.textContent = body.join("\n");
+            pre.append(code);
+            article.append(pre);
+          }
+          continue;
+        }
+        if (line.startsWith(">")) {
+          const quote = document.createElement("blockquote");
+          const parts = [];
+          while (index < lines.length && lines[index].startsWith(">")) {
+            parts.push(lines[index].replace(/^>\s?/, ""));
+            index += 1;
+          }
+          fillInline(quote, parts.join(" "));
+          article.append(quote);
+          continue;
+        }
+        if (line.startsWith("|")) {
+          const rows = [];
+          while (index < lines.length && lines[index].startsWith("|")) {
+            if (!/^\|\s*-+/.test(lines[index])) rows.push(lines[index].trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim()));
+            index += 1;
+          }
+          const table = document.createElement("table");
+          rows.forEach((row, rowIndex) => {
+            const tr = document.createElement("tr");
+            for (const cell of row) {
+              const td = document.createElement(rowIndex === 0 ? "th" : "td");
+              fillInline(td, cell);
+              tr.append(td);
+            }
+            table.append(tr);
+          });
+          article.append(table);
+          continue;
+        }
+        const heading = /^(#{1,3})\s+(.*)$/.exec(line);
+        if (heading) {
+          const node = document.createElement("h" + heading[1].length);
+          fillInline(node, heading[2]);
+          article.append(node);
+          index += 1;
+          continue;
+        }
+        if (/^[-*]\s+/.test(line) || /^\d+\.\s+/.test(line)) {
+          const ordered = /^\d+\.\s+/.test(line);
+          const list = document.createElement(ordered ? "ol" : "ul");
+          while (index < lines.length && (ordered ? /^\d+\.\s+/.test(lines[index]) : /^[-*]\s+/.test(lines[index]))) {
+            const item = document.createElement("li");
+            fillInline(item, lines[index].replace(ordered ? /^\d+\.\s+/ : /^[-*]\s+/, ""));
+            list.append(item);
+            index += 1;
+          }
+          article.append(list);
+          continue;
+        }
+        const paragraph = [];
+        while (index < lines.length && lines[index].trim() && !lines[index].startsWith("#") && !lines[index].startsWith("|") && !lines[index].startsWith("```") && !lines[index].startsWith(">") && !/^[-*]\s+/.test(lines[index]) && !/^\d+\.\s+/.test(lines[index])) {
+          paragraph.push(lines[index].trim());
+          index += 1;
+        }
+        const node = document.createElement("p");
+        fillInline(node, paragraph.join(" "));
+        article.append(node);
+      }
+      if (window.mermaid && diagrams.length) mermaid.run({ nodes: diagrams }).catch(() => {});
+      return article;
+    }
+
+    function fillInline(node, text) {
+      const pattern = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
+      let last = 0;
+      for (const match of text.matchAll(pattern)) {
+        if (match.index > last) node.append(text.slice(last, match.index));
+        const token = match[0];
+        if (token.startsWith("`")) {
+          const code = document.createElement("code");
+          code.textContent = token.slice(1, -1);
+          node.append(code);
+        } else if (token.startsWith("**")) {
+          const strong = document.createElement("strong");
+          strong.textContent = token.slice(2, -2);
+          node.append(strong);
+        } else {
+          const link = document.createElement("a");
+          link.textContent = token.slice(1, token.indexOf("]"));
+          link.href = token.slice(token.indexOf("(") + 1, -1);
+          link.target = "_blank";
+          node.append(link);
+        }
+        last = match.index + token.length;
+      }
+      if (last < text.length) node.append(text.slice(last));
+    }
+
+    loadMenu().then(() => {
+      const initial = location.hash.replace("#", "");
+      if (!initial) return;
+      const button = [...menu.querySelectorAll("button")].find((item) => item.dataset.id === initial);
+      if (button) button.click();
+    });
+  </script>
+</body>
+</html>
