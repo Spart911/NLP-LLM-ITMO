@@ -107,11 +107,24 @@ class InterfaceTests(unittest.TestCase):
     def test_page_only_starts_the_coordinator(self) -> None:
         page = (LAB_ROOT / "energy" / "static" / "index.html").read_text(encoding="utf-8")
         server = (LAB_ROOT / "energy" / "ui.py").read_text(encoding="utf-8")
-        self.assertNotIn("data_analyst", page)
-        self.assertNotIn("web_researcher", page)
         self.assertIn("/api/ask", page)
+        self.assertIn("renderArticle", page)
+        self.assertIn("renderTrace", page)
+        self.assertNotIn("/api/delegate", page)
+        self.assertNotIn("<select", page)
         self.assertIn('!= "/api/ask"', server)
         self.assertNotIn("data_analyst", server)
+
+    def test_saved_run_includes_the_journal(self) -> None:
+        from energy.ui import saved_payload
+
+        payload = saved_payload("full")
+        self.assertIsNotNone(payload)
+        self.assertIn("Сравни", payload["query"])
+        roles = {event.get("role") for event in payload["events"]}
+        self.assertIn("data_analyst", roles)
+        self.assertIn("web_researcher", roles)
+        self.assertTrue(any(event.get("kind") == "delegation" and event.get("context") for event in payload["events"]))
 
 
 class ReportTests(unittest.TestCase):

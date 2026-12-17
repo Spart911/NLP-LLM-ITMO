@@ -7,7 +7,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from energy.config import REPORT_PATH, RESULTS_ROOT, redact
+from energy.config import QUERIES_PATH, REPORT_PATH, RESULTS_ROOT, redact
 
 HOST = "127.0.0.1"
 PORT = 8767
@@ -46,11 +46,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith("/api/saved/"):
             name = path.removeprefix("/api/saved/")
-            html_path = _saved_html(name)
-            if html_path is None:
+            payload = saved_payload(name)
+            if payload is None:
                 self._json(404, {"error": "Сохраненного отчета нет"})
                 return
-            self._json(200, {"html": html_path.read_text(encoding="utf-8")})
+            self._json(200, payload)
             return
         if path.startswith("/api/runs/"):
             run_id = path.removeprefix("/api/runs/")
@@ -121,25 +121,55 @@ def _execute(run_id: str, query: str) -> None:
 
         result = run_request(query, run_id=f"ui-{run_id}")
         html = result["html"]
+        journal = result.get("journal") or []
+        query = result.get("query") or query
+        web_unavailable = bool(result.get("web_unavailable"))
     except Exception:
         status = "error"
         error = redact(traceback.format_exc())
+        journal = []
+        web_unavailable = False
     with _lock:
         _runs[run_id]["status"] = status
         _runs[run_id]["html"] = html
+        _runs[run_id]["query"] = query
+        _runs[run_id]["events"] = journal
+        _runs[run_id]["web_unavailable"] = web_unavailable
         _runs[run_id]["error"] = error
         _busy = False
 
 
 def _menu() -> list[dict]:
+    titles = _titles()
     items = [{"id": "ask", "title": "Запрос", "kind": "ask"}]
     if RESULTS_ROOT.is_dir():
         for directory in sorted(RESULTS_ROOT.iterdir()):
-            if (directory / "report.html").is_file() and _saved_html(directory.name):
-                items.append({"id": directory.name, "title": directory.name, "kind": "saved"})
+            if saved_payload(directory.name) is not None:
+                items.append({"id": directory.name, "title": titles.get(directory.name, directory.name), "kind": "saved"})
     if REPORT_PATH.is_file():
         items.append({"id": "report", "title": "Отчет", "kind": "document"})
     return items
+
+
+def _titles() -> dict[str, str]:
+    if not QUERIES_PATH.is_file():
+        return {}
+    payload = json.loads(QUERIES_PATH.read_text(encoding="utf-8"))
+    return {item["id"]: item.get("title") or item["id"] for item in payload.get("queries", [])}
+
+
+def saved_payload(name: str) -> dict | None:
+    html_path = _saved_html(name)
+    if html_path is None:
+        return None
+    payload = {"html": html_path.read_text(encoding="utf-8"), "query": "", "events": [], "web_unavailable": False}
+    journal_path = html_path.parent / "journal.json"
+    if journal_path.is_file():
+        stored = json.loads(journal_path.read_text(encoding="utf-8"))
+        payload["query"] = stored.get("query") or ""
+        payload["events"] = stored.get("events") or []
+        payload["web_unavailable"] = bool(stored.get("web_unavailable"))
+    return payload
 
 
 def _saved_html(name: str) -> Path | None:
