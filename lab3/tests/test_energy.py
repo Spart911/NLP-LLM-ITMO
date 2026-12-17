@@ -8,7 +8,8 @@ from langchain_core.messages import AIMessage
 
 from energy.agents import run_request
 from energy.config import DATA_CSV, LAB_ROOT
-from energy.data_tools import AnalystBoard
+from energy.data_tools import AnalystBoard, _bar_pivot
+from energy.dataset import select_countries
 from energy.dataset import resolve_data
 from energy.document import build_html
 from energy.journal import Journal
@@ -58,6 +59,50 @@ class DataTests(unittest.TestCase):
         self.assertTrue(Path(line["chart"]["path"]).is_file())
         self.assertFalse(board.plot_line(["Germany"], "coal_share_elec", 2010, 2023, "Еще одна линия")["ok"])
         self.assertFalse(board.plot_bar(["Germany"], ["coal_share_elec"], [2023], "Еще столбцы")["ok"])
+        both_years = AnalystBoard(DATA_CSV, Path(tempfile.mkdtemp()))
+        compared = both_years.plot_bar(
+            ["Germany", "France", "Poland"],
+            ["coal_share_elec", "gas_share_elec", "nuclear_share_elec", "renewables_share_elec"],
+            [2020, 2023],
+            "только газ",
+        )
+        self.assertEqual(compared["chart"]["series"], ["Уголь, %", "Газ, %", "Атомная генерация, %", "ВИЭ, %"])
+        self.assertIn("2020", compared["chart"]["title"])
+        self.assertIn("2023", compared["chart"]["title"])
+        self.assertNotIn("только газ", compared["chart"]["title"])
+        span = AnalystBoard(DATA_CSV, Path(tempfile.mkdtemp()))
+        many_years = span.plot_bar(["Germany", "France", "Poland"], ["renewables_share_elec"], [2010, 2015, 2020, 2023], "ключевые годы")
+        self.assertIn("2010, 2015, 2020 и 2023", many_years["chart"]["title"])
+        endpoints = span.plot_line(["Germany"], "coal_share_elec", 2010, 2023, "линия")
+        self.assertEqual(endpoints["chart"]["kind"], "line")
+        wide = AnalystBoard(DATA_CSV, Path(tempfile.mkdtemp()))
+        ends = wide.plot_bar(
+            ["Germany"],
+            ["coal_share_elec", "gas_share_elec", "nuclear_share_elec", "renewables_share_elec"],
+            [2010, 2015, 2020, 2023],
+            "промежуточные годы",
+        )
+        self.assertIn("2010 и 2023", ends["chart"]["title"])
+        self.assertNotIn("2015", ends["chart"]["title"])
+        columns = ["gas_share_elec", "coal_share_elec", "nuclear_share_elec", "renewables_share_elec"]
+        pivot = _bar_pivot(select_countries(both_years.frame, ["Poland"]), columns, [2020, 2023])
+        self.assertEqual(list(pivot.columns), columns)
+        self.assertGreater(pivot.loc["Poland 2020", "coal_share_elec"], 60)
+        self.assertLess(pivot.loc["Poland 2020", "gas_share_elec"], 15)
+
+    def test_missing_charts_follow_the_metrics(self) -> None:
+        from energy.agents import _complete_charts
+        from energy.journal import Journal
+
+        board = AnalystBoard(DATA_CSV, Path(tempfile.mkdtemp()))
+        board.changes(["Germany", "France", "Poland"], "coal_share_elec", 2010, 2023)
+        board.changes(["Germany", "France", "Poland"], "renewables_share_elec", 2010, 2023)
+        journal = Journal()
+        _complete_charts(board, journal, "data_analyst-1", "main")
+        self.assertEqual({chart["kind"] for chart in board.charts}, {"line", "bar"})
+        self.assertEqual([event["tool"] for event in journal.events], ["plot_line", "plot_bar"])
+        self.assertIn("Уголь, %", board.charts[1]["series"])
+        self.assertIn("ВИЭ, %", board.charts[1]["series"])
         foreign = LAB_ROOT / "data" / "extra-test.csv"
         try:
             foreign.write_text("country,iso_code,year,renewables_share_elec\nSpain,ESP,2020,40\n", encoding="utf-8")
@@ -90,6 +135,31 @@ class LoopTests(unittest.TestCase):
         self.assertIn("ok", text)
         self.assertEqual(journal.events[-1]["reason"], "step_limit")
         self.assertEqual(journal.events[-1]["parent_id"], "main")
+
+    def test_ready_answers_before_the_limit(self) -> None:
+        journal = Journal()
+        state = {"done": False}
+
+        def execute(name: str, arguments: dict):
+            state["done"] = True
+            return {"ok": True}
+
+        model = Scripted([_call("ping", {}, "1"), AIMessage(content='{"summary": "готово"}')])
+        text = run_tool_loop(
+            model,
+            [],
+            execute,
+            [],
+            limit=8,
+            journal=journal,
+            session_id="child",
+            parent_id="main",
+            role="data_analyst",
+            ready=lambda: state["done"],
+        )
+        self.assertIn("готово", text)
+        self.assertEqual(journal.events[-1]["reason"], "model_answered")
+        self.assertFalse(model.replies)
 
 
 class WebTests(unittest.TestCase):
@@ -143,6 +213,81 @@ class InterfaceTests(unittest.TestCase):
 
 
 class ReportTests(unittest.TestCase):
+    def test_report_keeps_only_grounded_numbers_and_marks_causes(self) -> None:
+        html = build_html(
+            "Сравни 2010 и 2023",
+            {
+                "title": "Отчет",
+                "summary": "ВИЭ Германии 54.7. Прогноз 280 ТВт·ч не из таблицы.",
+                "analysis": "Уголь 42.1.",
+                "external": "Остановлены 12 реакторов.",
+                "discussion": "Это объясняет спад.",
+                "conclusions": "Атом 1.4.",
+                "limitations": "",
+                "further": "",
+            },
+            [
+                {
+                    "metrics": [
+                        {"label": "ВИЭ, %", "value": 54.7, "unit": "%", "period": "2023", "group": "Germany"},
+                        {"label": "Уголь, %", "value": 42.1, "unit": "%", "period": "2010", "group": "Germany"},
+                        {"label": "Атомная генерация, %", "value": 1.4, "unit": "%", "period": "2023", "group": "Germany"},
+                    ],
+                    "charts": [],
+                }
+            ],
+            [
+                {
+                    "facts": [
+                        {
+                            "fact": "Реакторы остановлены.",
+                            "relation": "Объясняет падение атома.",
+                            "url": "https://en.wikipedia.org/wiki/Nuclear_power_in_Germany",
+                            "source": "Wikipedia",
+                            "published": "2026-11-30",
+                            "hypothesis": False,
+                        }
+                    ]
+                }
+            ],
+            web_unavailable=False,
+        )
+        self.assertIn("54.7", html)
+        self.assertIn("42.1", html)
+        self.assertIn("1.4", html)
+        self.assertNotIn("280", html)
+        self.assertNotIn("12 реакторов", html)
+        self.assertIn("Гипотеза.", html)
+        self.assertIn("гипотеза", html.lower())
+        absolute = build_html(
+            "Сравни 2010 и 2023",
+            {"title": "Отчет", "summary": "Атомная генерация полностью выведена в 2023 г. Остаток 1.4.", "analysis": "", "external": "", "discussion": "", "conclusions": "", "limitations": "", "further": ""},
+            [{"metrics": [{"label": "Атомная генерация, %", "value": 1.4, "unit": "%", "period": "2023", "group": "Germany"}], "charts": []}],
+            [],
+            web_unavailable=False,
+        )
+        self.assertNotIn("полностью выведена", absolute)
+        self.assertIn("1.4", absolute)
+        kept = build_html(
+            "Сравни 2020 и 2023",
+            {
+                "title": "Отчет",
+                "summary": "Рост ВИЭ на 10,3 п.п. Остановка 12 реакторов для инспекции.",
+                "analysis": "",
+                "external": "",
+                "discussion": "",
+                "conclusions": "Спад из-за закрытия Фесенхайма.",
+                "limitations": "",
+                "further": "",
+            },
+            [{"metrics": [{"label": "ВИЭ, %", "value": 10.3, "unit": "п.п.", "period": "2020–2023", "group": "Germany"}], "charts": []}],
+            [],
+            web_unavailable=False,
+        )
+        self.assertIn("10,3 п.п.", kept)
+        self.assertNotIn("для инспекции", kept)
+        self.assertIn("Это гипотеза.", kept)
+        self.assertIn("Фесенхайм", kept)
     def test_coordinator_isolates_children_and_embeds_charts(self) -> None:
         query = "USER-QUERY-TOKEN сравни страны"
         model = Scripted(

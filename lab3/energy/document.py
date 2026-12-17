@@ -2,6 +2,7 @@
 
 import base64
 import json
+import re
 from html import escape
 from pathlib import Path
 
@@ -22,6 +23,15 @@ def build_html(
     metrics = _metrics(analyses)
     charts = _charts(analyses)
     facts = _facts(research)
+    allowed = _allowed_numbers(query, source, metrics, facts)
+    narrative = {
+        key: _mark_causes(_ground(narrative.get(key) or "", allowed, metrics))
+        for key in ("summary", "analysis", "external", "discussion", "conclusions")
+    } | {
+        key: _ground(narrative.get(key) or "", allowed, metrics)
+        for key in ("title", "limitations", "further")
+    }
+    narrative["discussion"] = _with_hypothesis(narrative.get("discussion") or "", facts)
     countries = ", ".join(item["country"] for item in source.get("countries", []))
     period = source.get("period") or ["", ""]
     title = narrative.get("title") or "Структура выработки электроэнергии"
@@ -125,7 +135,10 @@ def _facts(research: list[dict]) -> list[dict]:
             if not url or url in seen:
                 continue
             seen.add(url)
-            facts.append(fact)
+            copied = dict(fact)
+            if _CAUSAL.search(f"{copied.get('fact') or ''} {copied.get('relation') or ''}"):
+                copied["hypothesis"] = True
+            facts.append(copied)
     return facts
 
 
@@ -156,11 +169,13 @@ def _figures(charts: list[dict]) -> str:
         if not path.is_file():
             continue
         encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-        caption = chart.get("explanation") or chart.get("title") or "График"
+        title = chart.get("title") or "График"
+        caption = chart.get("explanation") or title
+        visible = title if caption == title else f"{title}. {caption}"
         blocks.append(
             "<figure>"
-            f"<img alt=\"{escape(caption)}\" src=\"data:image/png;base64,{encoded}\">"
-            f"<figcaption>{escape(chart.get('title') or '')}. {escape(caption)}</figcaption>"
+            f"<img alt=\"{escape(visible)}\" src=\"data:image/png;base64,{encoded}\">"
+            f"<figcaption>{escape(visible)}</figcaption>"
             "</figure>"
         )
     return "\n".join(blocks)
@@ -191,6 +206,145 @@ def _bibliography(source: dict, facts: list[dict]) -> str:
             f"<li><a href=\"{escape(fact.get('url') or '')}\">{escape(fact.get('source') or fact.get('url') or '')}</a></li>"
         )
     return "<ol>\n" + "\n".join(items) + "\n</ol>"
+
+
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+_CAUSAL = re.compile(
+    r"объясн|причин|прив[её]л|из-за|связан|совпад|повлия|благодаря|вследствие|следстви|за счет|за счёт|способств",
+    re.IGNORECASE,
+)
+_SENTENCE = re.compile(r"(?<=[.!?])\s+")
+_ABBREV_END = re.compile(r"(п\.п\.|т\.д\.|т\.п\.|гг\.|(?<![\w.])г\.)(?:(\s+)([A-Za-zА-Яа-яЁё]))?")
+
+
+def _allowed_numbers(query: str, source: dict, metrics: list[dict], facts: list[dict]) -> set[str]:
+    allowed: set[str] = set()
+
+    def add_value(value) -> None:
+        if value is None or value == "":
+            return
+        token = str(value).replace(",", ".").replace("−", "-").strip()
+        allowed.add(token)
+        for match in _NUMBER.findall(token):
+            number = match.replace(",", ".")
+            allowed.add(number)
+            try:
+                parsed = float(number)
+            except ValueError:
+                continue
+            allowed.add(f"{parsed:.1f}")
+            allowed.add(f"{abs(parsed):.1f}")
+            if abs(parsed - round(parsed)) < 0.05:
+                allowed.add(str(int(round(parsed))))
+                allowed.add(str(int(round(abs(parsed)))))
+
+    def add_text(text) -> None:
+        for match in _NUMBER.findall(str(text or "")):
+            add_value(match)
+
+    for metric in metrics:
+        add_value(metric.get("value"))
+        add_text(metric.get("period"))
+    for fact in facts:
+        add_text(fact.get("fact"))
+        add_text(fact.get("relation"))
+        add_text(fact.get("published"))
+    add_text(query)
+    period = source.get("period") or []
+    if len(period) == 2 and all(str(item).isdigit() for item in period):
+        for year in range(int(period[0]), int(period[1]) + 1):
+            allowed.add(str(year))
+    return allowed
+
+
+def _number_allowed(raw: str, allowed: set[str]) -> bool:
+    token = raw.replace(",", ".")
+    if token in allowed:
+        return True
+    try:
+        value = float(token)
+    except ValueError:
+        return False
+    if f"{value:.1f}" in allowed or f"{abs(value):.1f}" in allowed:
+        return True
+    for item in allowed:
+        try:
+            if abs(float(item) - value) <= 0.15 or abs(abs(float(item)) - abs(value)) <= 0.15:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+_ABSOLUTE = re.compile(r"полность\w*\s+вывед|полн\w+\s+вывод|полн\w+\s+ликвидац", re.IGNORECASE)
+
+
+def _false_absolute(sentence: str, metrics: list[dict]) -> bool:
+    if not _ABSOLUTE.search(sentence):
+        return False
+    for metric in metrics:
+        if "том" not in str(metric.get("label") or "").lower():
+            continue
+        try:
+            if abs(float(metric.get("value"))) > 0.2:
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
+def _sentences(text: str) -> list[str]:
+    def protect(match: re.Match) -> str:
+        hidden = match.group(1).replace(".", "·")
+        space = match.group(2) or ""
+        letter = match.group(3) or ""
+        if letter.isupper():
+            return hidden + "." + space + letter
+        if letter:
+            return hidden + space + letter
+        return hidden
+
+    protected = _ABBREV_END.sub(protect, text.strip())
+    parts = [part.strip() for part in _SENTENCE.split(protected) if part.strip()]
+    return [part.replace("·", ".") for part in parts]
+
+
+def _ground(text: str, allowed: set[str], metrics: list[dict] | None = None) -> str:
+    if not text:
+        return ""
+    kept = []
+    for block in text.split("\n\n"):
+        accepted = [
+            sentence
+            for sentence in _sentences(block)
+            if all(_number_allowed(number, allowed) for number in _NUMBER.findall(sentence)) and not _false_absolute(sentence, metrics or [])
+        ]
+        if accepted:
+            kept.append(" ".join(accepted))
+    return "\n\n".join(kept)
+
+
+def _mark_causes(text: str) -> str:
+    if not text:
+        return ""
+    blocks = []
+    for block in text.split("\n\n"):
+        marked = []
+        for sentence in _sentences(block):
+            if _CAUSAL.search(sentence) and "гипотез" not in sentence.lower():
+                sentence = sentence.rstrip(".") + ". Это гипотеза."
+            marked.append(sentence)
+        if marked:
+            blocks.append(" ".join(marked))
+    return "\n\n".join(blocks)
+
+
+def _with_hypothesis(text: str, facts: list[dict]) -> str:
+    causal = any(fact.get("hypothesis") for fact in facts) or bool(_CAUSAL.search(text))
+    note = "Причинная связь с внешними событиями — гипотеза, если страница прямо ее не устанавливает."
+    if causal and "гипотез" not in text.lower():
+        return f"{note}\n\n{text}".strip()
+    return text
 
 
 def _fallback_summary(analyses: list[dict]) -> str:

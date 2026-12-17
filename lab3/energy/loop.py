@@ -20,6 +20,7 @@ def run_tool_loop(
     parent_id: str | None,
     role: str,
     should_stop=None,
+    ready=None,
 ) -> str:
     journal.add(
         kind="session",
@@ -79,9 +80,33 @@ def run_tool_loop(
                     reason="finished",
                 )
                 return message_text(response)
+        if ready is not None and ready():
+            return _answer(
+                llm,
+                messages,
+                journal,
+                session_id=session_id,
+                parent_id=parent_id,
+                role=role,
+                reason="model_answered",
+                prompt="Инструментов достаточно. Верни JSON результата.",
+            )
         if calls >= limit:
             break
-    closing = llm.invoke(messages + [HumanMessage(content="Лимит инструментов исчерпан. Верни JSON результата.")])
+    return _answer(
+        llm,
+        messages,
+        journal,
+        session_id=session_id,
+        parent_id=parent_id,
+        role=role,
+        reason="step_limit",
+        prompt="Лимит инструментов исчерпан. Верни JSON результата.",
+    )
+
+
+def _answer(llm, messages, journal, *, session_id, parent_id, role, reason, prompt) -> str:
+    closing = llm.invoke(messages + [HumanMessage(content=prompt)])
     messages.append(closing)
     journal.add(
         kind="stop",
@@ -89,7 +114,7 @@ def run_tool_loop(
         session_id=session_id,
         parent_id=parent_id,
         role=role,
-        reason="step_limit",
+        reason=reason,
     )
     return message_text(closing)
 

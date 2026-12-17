@@ -32,12 +32,14 @@ class AnalystBoard:
         self.chart_dir = chart_dir
         self.metrics: list[dict] = []
         self.charts: list[dict] = []
+        self.calculations = 0
         self.frame = load_table(csv_path)
 
     def describe(self) -> dict:
         return {"ok": True, **describe(self.frame)}
 
     def aggregate(self, countries: list[str], year_from: int, year_to: int, columns: list[str], operation: str) -> dict:
+        self.calculations += 1
         operation = operation if operation in {"mean", "min", "max"} else "mean"
         columns = _measures(columns)
         frame = select_years(select_countries(self.frame, countries), year_from, year_to)
@@ -58,6 +60,7 @@ class AnalystBoard:
         return {"ok": True, "operation": operation, "rows": records}
 
     def compare_years(self, countries: list[str], year_a: int, year_b: int, columns: list[str]) -> dict:
+        self.calculations += 1
         columns = _measures(columns)
         frame = select_countries(self.frame, countries)
         rows = []
@@ -77,6 +80,7 @@ class AnalystBoard:
         return {"ok": True, "rows": rows}
 
     def changes(self, countries: list[str], column: str, year_from: int, year_to: int) -> dict:
+        self.calculations += 1
         column = _measures([column])[0]
         frame = select_years(select_countries(self.frame, countries), year_from, year_to).sort_values("year")
         rows = []
@@ -116,16 +120,17 @@ class AnalystBoard:
             return {"ok": False, "error": "Линейный график уже есть. Построй столбчатую диаграмму или верни JSON."}
         column = _measures([column])[0]
         frame = select_years(select_countries(self.frame, countries), year_from, year_to).sort_values("year")
+        caption = f"{LABELS.get(column, column)}, {int(year_from)}–{int(year_to)}"
         figure, axis = plt.subplots(figsize=(8, 4.5))
         for country, group in frame.groupby("country"):
             axis.plot(group["year"], group[column], marker="o", label=str(country))
-        axis.set_title(title or LABELS.get(column, column))
+        axis.set_title(caption)
         axis.set_xlabel("Год")
         axis.set_ylabel(LABELS.get(column, column))
         axis.legend()
         axis.grid(True, axis="y", alpha=0.3)
         path = self._save(figure, "line")
-        chart = {"path": str(path), "title": title or LABELS.get(column, column), "kind": "line", "explanation": ""}
+        chart = {"path": str(path), "title": caption, "kind": "line", "explanation": caption, "series": [LABELS.get(column, column)]}
         self.charts.append(chart)
         return {"ok": True, "chart": chart}
 
@@ -133,29 +138,36 @@ class AnalystBoard:
         if any(chart["kind"] == "bar" for chart in self.charts):
             return {"ok": False, "error": "Столбчатая диаграмма уже есть. Посчитай показатели или верни JSON."}
         columns = _measures(columns)
-        years = [int(year) for year in years][:2]
+        years = sorted({int(year) for year in years})
         if not years:
             raise ValueError("Нужен хотя бы один год")
+        if len(columns) > 1 and len(years) > 2:
+            years = [years[0], years[-1]]
+        else:
+            years = years[:4]
+        labels = [LABELS.get(column, column) for column in columns]
         frame = select_countries(self.frame, countries)
         frame = frame[frame["year"].isin(years)]
-        figure, axis = plt.subplots(figsize=(8, 4.5))
-        if len(years) == 1 and len(columns) >= 1:
-            pivot = frame.pivot_table(index="country", values=columns, aggfunc="mean")
+        figure, axis = plt.subplots(figsize=(10, 4.8) if len(years) > 1 and len(columns) > 1 else (8, 4.5))
+        pivot = _bar_pivot(frame, columns, years)
+        if len(columns) == 1:
             pivot.plot(kind="bar", ax=axis)
-            axis.legend([LABELS.get(column, column) for column in pivot.columns])
+            axis.set_ylabel(labels[0])
         else:
-            column = columns[0]
-            pivot = frame.pivot_table(index="country", columns="year", values=column, aggfunc="mean")
+            pivot.columns = [LABELS.get(column, column) for column in pivot.columns]
             pivot.plot(kind="bar", ax=axis)
-            axis.set_ylabel(LABELS.get(column, column))
-        axis.set_title(title or "Сравнение")
+        shares = all(column.endswith("_share_elec") for column in columns)
+        if len(columns) > 1:
+            axis.set_ylabel("Доля, %" if shares else "Значение")
+        caption = f"{', '.join(labels)}. Годы: {_year_text(years)}."
+        axis.set_title(caption)
         axis.set_xlabel("Страна")
-        if len(years) == 1:
-            axis.set_ylabel("Доля, %" if columns[0].endswith("_share_elec") else LABELS.get(columns[0], columns[0]))
+        axis.legend()
         axis.grid(True, axis="y", alpha=0.3)
+        axis.tick_params(axis="x", labelrotation=25)
         figure.tight_layout()
         path = self._save(figure, "bar")
-        chart = {"path": str(path), "title": title or "Сравнение", "kind": "bar", "explanation": ""}
+        chart = {"path": str(path), "title": caption, "kind": "bar", "explanation": caption, "series": labels}
         self.charts.append(chart)
         return {"ok": True, "chart": chart}
 
@@ -178,6 +190,30 @@ class AnalystBoard:
         figure.savefig(path, dpi=120)
         plt.close(figure)
         return path
+
+
+def _bar_pivot(frame: pd.DataFrame, columns: list[str], years: list[int]) -> pd.DataFrame:
+    frame = frame[frame["year"].isin(years)]
+    if len(columns) == 1:
+        pivot = frame.pivot_table(index="country", columns="year", values=columns[0], aggfunc="mean")
+        return pivot.reindex(columns=[year for year in years if year in pivot.columns])
+    if len(years) == 1:
+        pivot = frame.pivot_table(index="country", values=columns, aggfunc="mean")
+    else:
+        indexed = frame.copy()
+        indexed["group"] = indexed["country"].astype(str) + " " + indexed["year"].astype(int).astype(str)
+        order = [f"{country} {year}" for country in indexed["country"].drop_duplicates() for year in years]
+        pivot = indexed.pivot_table(index="group", values=columns, aggfunc="mean")
+        pivot = pivot.reindex([item for item in order if item in pivot.index])
+    present = [column for column in columns if column in pivot.columns]
+    return pivot.reindex(columns=present)
+
+
+def _year_text(years: list[int]) -> str:
+    labels = [str(year) for year in years]
+    if len(labels) <= 2:
+        return " и ".join(labels)
+    return ", ".join(labels[:-1]) + " и " + labels[-1]
 
 
 def _measures(columns: list[str]) -> list[str]:

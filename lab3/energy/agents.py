@@ -1,6 +1,7 @@
 """Координатор и две дочерние сессии. Пользователь вызывает только координатора."""
 
 import json
+import re
 import shutil
 import uuid
 from datetime import date
@@ -11,7 +12,7 @@ from langchain_core.tools import tool
 from pydantic import BaseModel, Field, ValidationError
 
 from energy.config import DATA_CSV, MAIN_DELEGATIONS, MAIN_TURNS, RESULTS_ROOT, SOURCE_PATH, SUB_STEPS
-from energy.data_tools import AnalystBoard
+from energy.data_tools import LABELS, AnalystBoard
 from energy.dataset import load_table
 from energy.document import build_html
 from energy.journal import Journal
@@ -20,6 +21,8 @@ from energy.loop import run_tool_loop
 from energy.roles import ANALYST, COORDINATOR, RESEARCHER
 from energy.schema import AnalystNotes, DelegationArgs, FinishArgs, WebNotes
 from energy.web_tools import read_page, web_search
+
+_CAUSAL = re.compile(r"объясн|причин|прив[её]л|из-за|связан|совпад|повлия|благодаря|вследствие", re.IGNORECASE)
 
 
 class _DescribeArgs(BaseModel):
@@ -199,6 +202,8 @@ def _analyst(task, expected, context, session_id, parent_id, journal, model, dir
         try:
             if name == "describe_table":
                 return board.describe()
+            if name in {"aggregate", "compare_years", "changes"} and board.calculations >= 4:
+                return {"ok": False, "error": "Показателей достаточно. Построй один линейный график и одну столбчатую диаграмму по уже посчитанным столбцам, затем верни JSON."}
             if name == "aggregate":
                 return board.aggregate(arguments.get("countries") or [], int(arguments["year_from"]), int(arguments["year_to"]), arguments.get("columns") or [], arguments.get("operation") or "mean")
             if name == "compare_years":
@@ -218,12 +223,14 @@ def _analyst(task, expected, context, session_id, parent_id, journal, model, dir
         tools,
         execute,
         [SystemMessage(content=ANALYST), HumanMessage(content=_child_message(task, expected, context) + f"\n\nФайл данных: {csv_path.name}")],
-        limit=SUB_STEPS,
+        limit=12,
         journal=journal,
         session_id=session_id,
         parent_id=parent_id,
         role="data_analyst",
+        ready=lambda: board.calculations >= 1 and {chart["kind"] for chart in board.charts} >= {"line", "bar"},
     )
+    _complete_charts(board, journal, session_id, parent_id)
     notes = _parse(text, AnalystNotes) or AnalystNotes()
     charts = _with_notes(board.charts, notes.chart_notes)
     return {
@@ -298,6 +305,7 @@ def _researcher(task, expected, context, session_id, parent_id, journal, model, 
         session_id=session_id,
         parent_id=parent_id,
         role="web_researcher",
+        ready=lambda: len(board["pages"]) >= 3,
     )
     notes = _parse(text, WebNotes) or WebNotes()
     facts = [fact.model_dump() for fact in notes.facts if fact.url in board["urls"]]
@@ -320,6 +328,8 @@ def _researcher(task, expected, context, session_id, parent_id, journal, model, 
     for fact in facts:
         if not fact.get("published"):
             fact["published"] = board["dates"].get(fact["url"], "")
+        if _causal(fact.get("fact") or "", fact.get("relation") or ""):
+            fact["hypothesis"] = True
     status = "ok"
     return {
         "ok": status == "ok",
@@ -329,6 +339,65 @@ def _researcher(task, expected, context, session_id, parent_id, journal, model, 
         "unconfirmed": unconfirmed,
         "queries": board["queries"],
     }
+
+
+def _complete_charts(board: AnalystBoard, journal: Journal, session_id: str, parent_id: str) -> None:
+    kinds = {chart["kind"] for chart in board.charts}
+    if {"line", "bar"} <= kinds:
+        return
+    countries = []
+    columns = []
+    years = []
+    by_label = {label: column for column, label in LABELS.items()}
+    for metric in board.metrics:
+        group = str(metric.get("group") or "")
+        if group and group not in countries:
+            countries.append(group)
+        label = str(metric.get("label") or "").removeprefix("Изменение: ")
+        label = label.split(",")[0] + "," + label.split(",")[1] if label.count(",") else label
+        column = by_label.get(label) or by_label.get(str(metric.get("label") or ""))
+        if column is None:
+            for known, name in by_label.items():
+                if known in str(metric.get("label") or "") and name not in columns:
+                    column = name
+                    break
+        if column and column not in columns:
+            columns.append(column)
+        for match in re.findall(r"\d{4}", str(metric.get("period") or "")):
+            year = int(match)
+            if year not in years:
+                years.append(year)
+    if not countries:
+        countries = [str(country) for country in board.frame["country"].dropna().unique()][:4]
+    if not columns:
+        columns = ["renewables_share_elec"]
+    if len(years) < 2 and "year" in board.frame.columns:
+        years = [int(board.frame["year"].min()), int(board.frame["year"].max())]
+    start, end = min(years), max(years)
+    if "line" not in kinds:
+        outcome = board.plot_line(countries, columns[0], start, end, "")
+        _journal_chart(journal, session_id, parent_id, "plot_line", {"countries": countries, "column": columns[0], "year_from": start, "year_to": end}, outcome)
+    if "bar" not in {chart["kind"] for chart in board.charts}:
+        bar_years = [start, end] if start != end else [end]
+        outcome = board.plot_bar(countries, columns[:6], bar_years, "")
+        _journal_chart(journal, session_id, parent_id, "plot_bar", {"countries": countries, "columns": columns[:6], "years": bar_years}, outcome)
+
+
+def _journal_chart(journal: Journal, session_id: str, parent_id: str, tool: str, arguments: dict, outcome: dict) -> None:
+    journal.add(
+        kind="tool",
+        status="ok" if outcome.get("ok") else "error",
+        session_id=session_id,
+        parent_id=parent_id,
+        role="data_analyst",
+        tool=tool,
+        arguments=arguments,
+        summary="График построен по уже посчитанным столбцам.",
+    )
+
+
+def _causal(*parts: str) -> bool:
+    return bool(_CAUSAL.search(" ".join(parts)))
 
 
 def _source_for(csv_path: Path) -> dict:
@@ -438,7 +507,7 @@ def _with_notes(charts: list[dict], notes) -> list[dict]:
     merged = []
     for chart in charts:
         item = dict(chart)
-        if by_path.get(item["path"]):
+        if by_path.get(item["path"]) and not item.get("explanation"):
             item["explanation"] = by_path[item["path"]]
         merged.append(item)
     return merged
@@ -450,7 +519,14 @@ def _brief(result: dict) -> str:
     chunks = [result.get("summary") or ""]
     metrics = result.get("metrics") or []
     if metrics:
-        chunks.append("Показатели: " + "; ".join(f"{item['group']} {item['label']} {item['period']} = {item['value']}" for item in metrics[:12]))
+        grouped: dict[str, list] = {}
+        preferred = [item for item in metrics if str(item.get("label") or "").startswith("Изменение")] or metrics
+        for item in preferred:
+            grouped.setdefault(str(item.get("group") or ""), []).append(item)
+        parts = []
+        for group, items in grouped.items():
+            parts.append(group + ": " + ", ".join(f"{item['label']} {item['period']}={item['value']}" for item in items[:4]))
+        chunks.append("Показатели: " + "; ".join(parts))
     if result.get("open_questions"):
         chunks.append("Вопросы: " + "; ".join(result["open_questions"]))
     if result.get("facts"):
