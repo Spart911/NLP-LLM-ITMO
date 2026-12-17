@@ -1,0 +1,39 @@
+{
+  "title": "Our World in Data — Energy, исторический набор",
+  "csv_url": "https://owid-public.owid.io/data/energy/owid-energy-data.csv",
+  "codebook_url": "https://github.com/owid/energy-data/blob/master/owid-energy-codebook.csv",
+  "repository": "https://github.com/owid/energy-data",
+  "fetched": "2026-12-17",
+  "period": [
+    2010,
+    2023
+  ],
+  "countries": [
+    {
+      "country": "Germany",
+      "iso_code": "DEU"
+    },
+    {
+      "country": "France",
+      "iso_code": "FRA"
+    },
+    {
+      "country": "Poland",
+      "iso_code": "POL"
+    }
+  ],
+  "units": {
+    "electricity_generation": "ТВт·ч",
+    "coal_share_elec": "% выработки",
+    "gas_share_elec": "% выработки",
+    "nuclear_share_elec": "% выработки",
+    "renewables_share_elec": "% выработки",
+    "solar_share_elec": "% выработки",
+    "wind_share_elec": "% выработки",
+    "hydro_share_elec": "% выработки",
+    "oil_share_elec": "% выработки",
+    "biofuel_share_elec": "% выработки",
+    "low_carbon_share_elec": "% выработки"
+  },
+  "rows": 42
+}
